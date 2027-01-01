@@ -56,7 +56,8 @@ def show():
         a.sect(t("Your farm", "مزرعتك"))
         s = a.stock()
         low = s[s["state"] != "ok"]
-        money = a.db().query("select (select coalesce(sum(revenue_jod),0) from farm_sales) s, (select coalesce(sum(amount_jod),0) from farm_expenses) e").iloc[0]
+        rec = a.db().farm()
+        money = {"s": rec["farm_sales"]["revenue_jod"].sum(), "e": rec["farm_expenses"]["amount_jod"].sum()}
         if s.empty and not money["s"] and not money["e"]:
             a.note(t("No farm records yet. Add your first sale or stock item, or bring in an Excel file, and your profit and stock appear here.",
                      "لا توجد سجلات بعد. أضف أول بيع أو مادة في المستودع، أو استورد ملف Excel، ليظهر ربحك ومخزونك هنا."))

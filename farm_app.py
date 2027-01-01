@@ -60,4 +60,4 @@ PAGES = {
 st.session_state.setdefault("page", "home")
 page = st.segmented_control("Page", list(PAGES), format_func=lambda k: PAGES[k][0], label_visibility="collapsed", key="page")
 page = st.session_state["shown"] = page or st.session_state.get("shown", "home")  # clicking the open page keeps it open
-PAGES[page][1]()
+st.fragment(PAGES[page][1])()  # clicks inside a page redraw that page only, which is much faster

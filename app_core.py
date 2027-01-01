@@ -4,6 +4,7 @@ import hmac
 import io
 import re
 import threading
+import time
 from datetime import date
 from pathlib import Path
 
@@ -77,6 +78,7 @@ html, body, .stMarkdown, .stMarkdown :is(p, div, td, th, b, a, small), .stApp la
 .stButton button p, .day, .stDownloadButton button p { text-align: center; }
 .js-plotly-plot, [data-testid="stDataFrame"] { direction: ltr; }
 """ if is_ar() else ""
+    icons = "".join(f'.ic-{p.stem} {{ background-image: url("data:image/png;base64,{b64(p.name)}") !important; }}\n' for p in sorted(ASSETS.glob("*.png")))
     st.markdown("""<style>
 @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Cairo:wght@400;500;600;700&display=swap');
 html, body, .stMarkdown, .stMarkdown :is(p, div, td, th, b, a, small), .stApp label p, .stApp button p, button, input, select, textarea { font-family: 'Poppins', 'Cairo', 'Segoe UI', sans-serif; }
@@ -90,7 +92,8 @@ header[data-testid="stHeader"], footer, #MainMenu { display: none; }
 .topbar p { margin: 2px 0 0; color: #4E6B52; font-size: 14px; }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 14px; }
 .kpi { display: flex; align-items: center; gap: 14px; background: rgba(255,255,255,.94); border-radius: 18px; padding: 15px 17px; border: 1px solid rgba(46,125,50,.14); }
-.kpi img { width: 48px; height: 48px; flex: none; } .kpi .l { font-size: 13px; color: #4E6B52; }
+.kpi > span { width: 48px; height: 48px; flex: none; background: center / contain no-repeat; }
+ICONCSS .kpi .l { font-size: 13px; color: #4E6B52; }
 .kpi .v { font-size: 23px; font-weight: 700; color: #1B5E20; line-height: 1.25; font-variant-numeric: tabular-nums; } .kpi .v small { font-size: 13px; font-weight: 500; }
 .kpi .s { font-size: 12.5px; color: #5B6E5E; } .kpi.red .v { color: #C0392B; }
 .stMarkdown p.sect { font-size: 17px; font-weight: 600; color: #1B5E20; margin: 0 0 4px; }
@@ -121,9 +124,14 @@ header[data-testid="stHeader"], footer, #MainMenu { display: none; }
 .stButton > button[kind="primary"], .stFormSubmitButton > button { border-radius: 12px; padding: 0.55rem 1.6rem; font-weight: 600; }
 [data-testid="stForm"] { border: none; padding: 0; }
 .st-key-lang_btn button { border-radius: 999px; font-weight: 600; }
+.stApp button { transition: transform .08s, background-color .12s, border-color .12s; } .stApp button:active { transform: scale(.96); filter: brightness(.94); }
+.stApp[data-test-script-state="running"]::before { content: ""; position: fixed; top: 0; inset-inline: 0; height: 3px; z-index: 9999; opacity: 0;
+  background: linear-gradient(90deg, transparent, #2E7D32, transparent) 0 0 / 40% 100% no-repeat; animation: load 1s linear .2s infinite; }
+@keyframes load { from { opacity: 1; background-position: -60% 0; } to { opacity: 1; background-position: 160% 0; } }
+@media (prefers-reduced-motion: reduce) { .stApp button:active { transform: none; } .stApp[data-test-script-state="running"]::before { animation: none; opacity: 1; background-size: 100% 100%; } }
 @media (max-width: 640px) { .flow { grid-template-columns: 1fr; } .days { grid-template-columns: repeat(7, 96px); } .stMarkdown p.lead { font-size: 19px; } .topbar .t1 { font-size: 21px; } .tiles { grid-template-columns: 1fr 1fr; } }
 RTLCSS
-</style>""".replace("HEROIMG", b64("farm-header.jpg")).replace("RTLCSS", rtl), unsafe_allow_html=True)
+</style>""".replace("HEROIMG", b64("farm-header.jpg")).replace("RTLCSS", rtl).replace("ICONCSS", icons), unsafe_allow_html=True)
 
 
 # ---------- moving between pages ----------
@@ -132,7 +140,16 @@ def go(page):
 
 
 def link(label, page, where=st):
-    where.button(label, key=f"go_{page}_{label}", on_click=go, args=(page,))
+    if where.button(label, key=f"go_{page}_{label}", on_click=go, args=(page,)):
+        st.rerun()  # the menu is outside the page part, so redraw both
+
+
+def refresh():
+    """Redraw only the open page when possible, not the whole site."""
+    try:
+        st.rerun(scope="fragment")
+    except st.errors.StreamlitAPIException:
+        st.rerun()
 
 
 def topbar(sub):
@@ -156,7 +173,7 @@ def lang_button():
 def kpis(items):
     """items: (icon file, label, value, small text, is_bad)"""
     html('<div class="kpis">' + "".join(
-        f'<div class="kpi{" red" if bad else ""}"><img src="data:image/png;base64,{b64(i)}"><div><div class="l">{l}</div>'
+        f'<div class="kpi{" red" if bad else ""}"><span class="ic-{i[:-4]}"></span><div><div class="l">{l}</div>'
         f'<div class="v">{v}</div><div class="s">{s}</div></div></div>' for i, l, v, s, bad in items) + "</div>")
     st.write("")
 
@@ -232,10 +249,12 @@ def parse_link(url):
 
 
 class Database:
-    """One shared connection that reconnects by itself (the free database closes idle ones)."""
+    """One shared connection. Every question to the database is a trip to another country, so the class keeps trips few:
+    it checks the connection only after a quiet minute, and remembers the farm's tables until something is saved."""
 
     def __init__(self, url):
         self.url, self.lock, self.conn = url, threading.RLock(), None
+        self.used, self.begin, self.busy, self.snap, self.snap_at = 0.0, False, False, None, 0.0
         self._open()
         with self.conn.cursor() as cur:
             cur.execute(TABLES_SQL)
@@ -243,43 +262,106 @@ class Database:
     def _open(self):
         self.conn = psycopg2.connect(**parse_link(self.url))
         self.conn.autocommit = True
+        self.used = time.monotonic()
 
     def alive(self):
+        """The free database closes idle connections: after a quiet minute, test it and reconnect if needed."""
         with self.lock:
+            if self.busy or time.monotonic() - self.used < 60:
+                return
             try:
                 self.conn.cursor().execute("select 1")
+                self.used = time.monotonic()
             except (psycopg2.OperationalError, psycopg2.InterfaceError):
                 self._open()
 
+    def _send(self, cur, sql, params):
+        self.alive()
+        if self.begin:  # the first step of a group travels together with "begin"
+            sql, self.begin = "begin; " + sql, False
+        cur.execute(sql, params)
+        self.used = time.monotonic()
+
     def query(self, sql, params=None):
-        with self.lock, self.conn.cursor() as cur:
-            cur.execute(sql, params)
+        with self.lock:
+            try:
+                return self._query(sql, params)
+            except (psycopg2.OperationalError, psycopg2.InterfaceError):
+                if self.busy or not sql.lstrip().lower().startswith("select"):
+                    raise  # never repeat something that saves
+                self._open()
+                return self._query(sql, params)
+
+    def _query(self, sql, params):
+        with self.conn.cursor() as cur:
+            self._send(cur, sql, params)
             return pd.DataFrame(cur.fetchall(), columns=[c[0] for c in cur.description])
 
     def run(self, sql, params=None):
-        with self.lock, self.conn.cursor() as cur:
-            cur.execute(sql, params)
+        """Save or delete. Returns how many rows changed."""
+        with self.lock:
+            self.snap = None
+            with self.conn.cursor() as cur:
+                self._send(cur, sql, params)
+                return cur.rowcount
 
     def together(self, work):
         """Save several rows as one step: all of them, or none if something fails."""
         with self.lock:
-            self.run("begin")
+            self.alive()
+            self.snap, self.busy, self.begin = None, True, True
             try:
                 out = work(self)
-                self.run("commit")
+                if not self.begin:
+                    self.conn.cursor().execute("commit")
                 return out
             except BaseException:
-                self.run("rollback")
+                if not self.begin and not self.conn.closed:
+                    self.conn.cursor().execute("rollback")
                 raise
+            finally:
+                self.snap, self.busy, self.begin = None, False, False
+
+    def farm(self):
+        """The farm's five tables in one trip. Kept until something is saved here, or for 20 seconds."""
+        with self.lock:
+            if self.snap is None or time.monotonic() - self.snap_at > 20:
+                row = self.query("select " + ", ".join(
+                    f"(select coalesce(json_agg(x), '[]'::json) from public.{t} x) as {t}" for t in FARM)).iloc[0]
+                self.snap = {t: self._table(row[t], cols) for t, cols in FARM.items()}
+                self.snap_at = time.monotonic()
+            return self.snap
+
+    @staticmethod
+    def _table(rows, cols):
+        df = pd.DataFrame(rows, columns=cols.split())
+        for c in df.columns:
+            if c.endswith("_date"):
+                df[c] = pd.to_datetime(df[c]).dt.date
+            elif c == "created_at":
+                df[c] = pd.to_datetime(df[c], utc=True, format="ISO8601")
+            elif c in NUMBERS:
+                df[c] = df[c].astype(float)
+            elif c not in ("id", "item_id"):
+                df[c] = df[c].astype(object).where(df[c].notna(), None)
+        return df
+
+
+FARM = {"farm_sales": "id sale_date crop field quantity_kg price_jod_per_kg revenue_jod sold_to note created_at",
+        "farm_expenses": "id expense_date category crop field amount_jod note created_at",
+        "farm_harvests": "id harvest_date crop field quantity_kg note created_at",
+        "stock_items": "id name category unit min_qty created_at",
+        "stock_moves": "id item_id move_date kind reason quantity unit_cost_jod crop note expense_id created_at"}
+NUMBERS = {"quantity_kg", "price_jod_per_kg", "revenue_jod", "amount_jod", "min_qty", "quantity", "unit_cost_jod"}
 
 
 @st.cache_resource(show_spinner=False)
-def _database(url):
+def _farm_database(url):
     return Database(url)
 
 
 def db():
-    return _database(secret("db_url"))
+    return _farm_database(secret("db_url"))
 
 
 PUBLIC = {"dim_crop", "fact_prices", "fact_price_forecast", "fact_yield_forecast", "model_accuracy", "fact_production",
@@ -287,9 +369,9 @@ PUBLIC = {"dim_crop", "fact_prices", "fact_price_forecast", "fact_yield_forecast
           "fact_fertilizer", "fact_country_indicators"}
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_resource(ttl=3600, show_spinner=False)
 def public(table):
-    """A whole public-data table, kept for an hour so pages open fast."""
+    """A whole public-data table, kept for an hour. It is shared and not copied, so never change it in place."""
     assert table in PUBLIC
     df = db().query(f"select * from public.{table}")
     if "Date" in df:
@@ -302,7 +384,7 @@ SHOWN_YEARS = {"fact_prices": 5, "fact_price_forecast": 5, "fact_weather_monthly
                "fact_farm_gate_price": 7, "fact_retail_vs_farmgate": 7}
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_resource(ttl=3600, show_spinner=False)
 def shown(table):
     """The part of a public table that visitors can see and download."""
     df, n = public(table), SHOWN_YEARS[table]
@@ -312,6 +394,7 @@ def shown(table):
     return df[df["Date"] > last - pd.DateOffset(years=n)]
 
 
+@st.cache_resource(ttl=3600, show_spinner=False)
 def crop_names():
     d = public("dim_crop")
     return dict(zip(d["Crop"], d["Crop_AR"]))
@@ -335,7 +418,7 @@ def ask_password(key="unlock"):
             if st.form_submit_button(T["unlock"], type="primary"):
                 if hmac.compare_digest(typed.encode(), str(secret("edit_password")).encode()):
                     st.session_state.editor = True
-                    st.rerun()
+                    refresh()
                 st.error(T["wrong_password"])
 
 
@@ -452,11 +535,16 @@ def weather_advice(d):
 
 # ---------- prices: what we know now ----------
 def price_view(crop):
+    return _price_view(crop, date.today().replace(day=1))
+
+
+@st.cache_resource(ttl=3600, show_spinner=False)
+def _price_view(crop, today):
     """Last real price, this month's estimate, and the best month still ahead."""
     f = public("fact_price_forecast")
     f = f[f["Crop"] == crop].sort_values("Date")
     act, fut = f[f["Type"] == "Actual"], f[f["Type"] == "Forecast"]
-    this = pd.Timestamp(date.today().replace(day=1))
+    this = pd.Timestamp(today)
     ahead = fut[fut["Date"] >= this]
     last = act.iloc[-1]
     before = act[act["Date"] == last["Date"] - pd.DateOffset(years=1)]
@@ -482,10 +570,25 @@ from public.stock_items i left join public.stock_moves m on m.item_id = i.id {wh
 group by i.id order by i.name"""
 
 
-def stock(item_id=None, d=None):
-    s = (d or db()).query(STOCK_SQL.format(where="where i.id = %s" if item_id else ""), (item_id,) if item_id else None)
+def stock():
+    """Every item with what is left, its value and its status."""
+    farm = db().farm()
+    m, s = farm["stock_moves"], farm["stock_items"].drop(columns="created_at")
+    sign = m["kind"].map({"in": 1.0, "out": -1.0}).astype(float)
+    recent = (m["kind"] == "out") & (m["reason"] == "Used on a crop") & (pd.to_datetime(m["move_date"]) > pd.Timestamp(date.today()) - pd.Timedelta(days=30))
+    add = lambda v: s["id"].map(v.groupby(m["item_id"]).sum()).fillna(0.0).astype(float)
+    return _status(s.assign(left_qty=add(sign * m["quantity"]), value_jod=add(sign * m["quantity"] * m["unit_cost_jod"]),
+                            used_30=add(m["quantity"].where(recent, 0.0))).sort_values("name"))
+
+
+def stock_locked(d, item_id):
+    """One item straight from the database, held so nobody else can take it at the same moment."""
+    return _status(d.query("select id from public.stock_items where id = %s for update; " + STOCK_SQL.format(where="where i.id = %s"), (item_id, item_id))).iloc[0]
+
+
+def _status(s):
     num = ["min_qty", "left_qty", "value_jod", "used_30"]
     s[num] = s[num].astype(float).where(lambda x: x.abs() > 1e-6, 0.0)
     s["unit_cost"] = (s["value_jod"] / s["left_qty"]).where(s["left_qty"] > 0, 0.0)
     s["state"] = ["out" if q <= 0 else "low" if q <= m else "ok" for q, m in zip(s["left_qty"], s["min_qty"])]
-    return s
+    return s.reset_index(drop=True)

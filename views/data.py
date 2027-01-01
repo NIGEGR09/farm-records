@@ -273,7 +273,7 @@ def excel():
             save(new)
             st.session_state["import_done"] = t(f"Saved from your file: {total}.", f"تم الحفظ من ملفك: {total}.")
             st.session_state["up_n"] = st.session_state.get("up_n", 0) + 1
-            st.rerun()
+            a.refresh()
 
 
 def show():

@@ -10,10 +10,21 @@ from app_core import cr, ex, jod, pl, t, words
 
 
 def farm_tables():
-    q = a.db().query
-    return (q("select * from farm_sales order by sale_date desc, id desc").drop(columns="created_at"),
-            q("select * from farm_expenses order by expense_date desc, id desc").drop(columns="created_at"),
-            q("select * from farm_harvests order by harvest_date desc, id desc").drop(columns="created_at"))
+    """Sales, expenses and harvests, newest first."""
+    farm = a.db().farm()
+    return tuple(farm[t].sort_values([d, "id"], ascending=False).drop(columns="created_at").reset_index(drop=True)
+                 for t, d in (("farm_sales", "sale_date"), ("farm_expenses", "expense_date"), ("farm_harvests", "harvest_date")))
+
+
+def latest(n=8):
+    """The newest records of every kind, by when they were typed in."""
+    f = a.db().farm()
+    s, e, h = f["farm_sales"], f["farm_expenses"], f["farm_harvests"]
+    parts = [pd.DataFrame({"k": "sale", "d": s["sale_date"], "a": s["crop"], "q": s["quantity_kg"], "jod": s["revenue_jod"], "at": s["created_at"]}),
+             pd.DataFrame({"k": "expense", "d": e["expense_date"], "a": e["category"], "q": None, "jod": -e["amount_jod"], "at": e["created_at"]}),
+             pd.DataFrame({"k": "harvest", "d": h["harvest_date"], "a": h["crop"], "q": h["quantity_kg"], "jod": None, "at": h["created_at"]})]
+    parts = [p for p in parts if len(p)]
+    return pd.concat(parts).sort_values("at", ascending=False).head(n) if parts else pd.DataFrame()
 
 
 def dashboard():
@@ -122,11 +133,7 @@ def add():
                                            "اشتريت شيئاً تحفظه في المستودع مثل السماد أو الصناديق؟ أضفه من صفحة المستودع وسيُسجل كمصروف تلقائياً.") + "</p>")
     with right.container(border=True, key="card_latest"):
         a.sect(T["latest"])
-        recent = a.db().query("""select * from (
-            select 'sale' k, sale_date d, crop a, quantity_kg q, revenue_jod jod, created_at from farm_sales
-            union all select 'expense', expense_date, category, null::double precision, -amount_jod, created_at from farm_expenses
-            union all select 'harvest', harvest_date, crop, quantity_kg, null::double precision, created_at from farm_harvests
-            ) r order by created_at desc limit 8""")
+        recent = latest()
         if recent.empty:
             a.empty(T["latest_empty"])
         else:
@@ -179,7 +186,7 @@ def records_table(table, dcol, df, T, C):
                 label = t(f"Delete the ticked records ({len(chosen)})", f"احذف السجلات المحددة ({len(chosen)})")
                 if st.button(label, type="primary", key="delete_rows"):
                     delete(table, chosen)
-                    st.rerun()
+                    a.refresh()
         a.download_row(df, table, "rec")
         if table == "farm_expenses":
             a.html('<p class="hint">' + t("Deleting an expense does not change the warehouse. To cancel a purchase there, use Warehouse, History, Fix a mistake.",
@@ -190,7 +197,7 @@ def delete(table, rows):
     """Delete the records, look again to be sure they are gone, and keep them for Undo."""
     ids = [int(x) for x in rows["id"]]
     a.db().run(f"delete from {table} where id = any(%s)", (ids,))
-    still = int(a.db().query(f"select count(*) from {table} where id = any(%s)", (ids,)).iloc[0, 0])
+    still = int(a.db().farm()[table]["id"].isin(ids).sum())  # read again from the database, not assumed
     if still:
         st.session_state["rec_msg"] = ("bad", t(f"{still} records could not be deleted. Reload the page and try again.", f"تعذر حذف {still} سجلات. أعد تحميل الصفحة وحاول مرة أخرى."))
     else:
@@ -213,4 +220,4 @@ def undo_bar():
             a.db().together(back)
             del st.session_state["rec_undo"]
             st.session_state["rec_msg"] = ("", t("The records are back.", "تمت إعادة السجلات."))
-            st.rerun()
+            a.refresh()

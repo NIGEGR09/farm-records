@@ -40,8 +40,7 @@ def stock_in(d, item_id, when, qty, cost, reason, memo=None, expense=None):
 
 def stock_out(d, item_id, when, qty, reason, crop=None, memo=None):
     """Take stock out at its average cost. Refuses to take more than what is left."""
-    d.query("select id from stock_items where id = %s for update", (item_id,))  # two people cannot take the last bag
-    s = a.stock(item_id, d).iloc[0]
+    s = a.stock_locked(d, item_id)  # two people cannot take the last bag
     if qty > s["left_qty"] + SMALL:
         raise NotEnough()
     d.run("insert into stock_moves (item_id, move_date, kind, reason, quantity, unit_cost_jod, crop, note) values (%s,%s,'out',%s,%s,%s,%s,%s)",
@@ -56,8 +55,11 @@ def undo_last(d, item_id):
 
 
 def moves_table():
-    return a.db().query("""select m.id, m.move_date, i.name as item, m.kind, m.reason, m.quantity, i.unit, m.unit_cost_jod,
-        m.quantity * m.unit_cost_jod as value_jod, m.crop, m.note from stock_moves m join stock_items i on i.id = m.item_id order by m.id desc""")
+    """Every stock movement with the item's name and the value it moved, newest first."""
+    f = a.db().farm()
+    m = f["stock_moves"].merge(f["stock_items"][["id", "name", "unit"]].rename(columns={"id": "item_id", "name": "item"}), on="item_id")
+    m["value_jod"] = m["quantity"] * m["unit_cost_jod"]
+    return m.sort_values("id", ascending=False)[["id", "move_date", "item", "kind", "reason", "quantity", "unit", "unit_cost_jod", "value_jod", "crop", "note"]].reset_index(drop=True)
 
 
 def stock_export(s):
@@ -125,8 +127,9 @@ def take_out(s, edit):
 
 def put_in(s, edit):
     r = pick(s, t("What came in?", "ماذا دخل؟"), "in_item")
-    last = a.db().query("select unit_cost_jod from stock_moves where item_id=%s and kind='in' order by id desc limit 1", (int(r["id"]),))
-    last = float(last.iloc[0, 0]) if len(last) else 0.0
+    m = a.db().farm()["stock_moves"]
+    last = m[(m["item_id"] == r["id"]) & (m["kind"] == "in")].sort_values("id")["unit_cost_jod"]
+    last = float(last.iloc[-1]) if len(last) else 0.0
     c = st.columns(2)
     qty = c[0].number_input(t(f"How much? ({r['unit']})", f"كم الكمية؟ ({unit(r['unit'])})"), min_value=0.0, step=1.0, key=f"in_qty_{r['id']}")
     price = c[1].number_input(t(f"Price for one {r['unit']} (JOD)", f"سعر الوحدة، {unit(r['unit'])} (دينار)"), min_value=0.0, value=last, step=0.5, key=f"in_price_{r['id']}")
@@ -199,7 +202,7 @@ def done(message):
     st.session_state["stock_done"] = message
     for k in [k for k in st.session_state if str(k).startswith(("out_qty", "in_qty", "in_price"))]:
         del st.session_state[k]
-    st.rerun()
+    a.refresh()
 
 
 def show():
@@ -218,8 +221,9 @@ def show():
             st.write("")
     else:
         low = s[s["state"] != "ok"]
-        used = a.db().query("select crop, sum(quantity*unit_cost_jod) v from stock_moves where kind='out' and crop is not null group by crop order by 2")
-        lost = float(a.db().query("select coalesce(sum(quantity*unit_cost_jod),0) from stock_moves where reason='Damaged or expired'").iloc[0, 0])
+        m = moves_table()
+        used = m[(m["kind"] == "out") & m["crop"].notna()].groupby("crop")["value_jod"].sum().sort_values().rename("v").reset_index()
+        lost = float(m.loc[m["reason"] == "Damaged or expired", "value_jod"].sum())
         a.kpis([("building-store.png", t("Value in the warehouse", "قيمة المستودع"), jod(s["value_jod"].sum(), 2), t(f"{len(s)} items", f"عدد المواد: {len(s)}"), False),
                 ("calendar-stats.png", t("Need buying", "تحتاج شراء"), str(len(low)), t("at or below the minimum", "عند الحد الأدنى أو أقل"), len(low) > 0),
                 ("plant-2.png", t("Used on crops", "استُخدم على المحاصيل"), jod(used["v"].sum(), 2), t("since you started", "منذ البداية"), False),
