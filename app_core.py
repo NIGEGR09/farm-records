@@ -1,0 +1,459 @@
+"""Shared parts of the app: language, look, database, downloads and live weather."""
+import base64
+import hmac
+import io
+import re
+import threading
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+import psycopg2
+import requests
+import streamlit as st
+
+from farm_app_tables import TABLES_SQL
+from farm_app_text import CATEGORY_AR, EXPENSE_AR, MARKET_AR, MONTH_AR, PLACE_AR, REASON_AR, TEXT, UNIT_AR
+
+HERE = Path(__file__).parent
+ASSETS = HERE / "assets"
+SECRETS = HERE / ".streamlit" / "secrets.toml"
+GREEN, ORANGE, BLUE, INK = "#2E7D32", "#E08A00", "#2F80C4", "#1F2F23"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+EXPENSE_TYPES = ["Seeds and seedlings", "Fertilizer", "Pesticides", "Irrigation water", "Electricity",
+                 "Fuel", "Workers", "Plastic and greenhouse", "Transport", "Packaging", "Rent", "Other"]
+SALE_PLACES = ["Central market (Amman)", "Local market", "Trader at the farm", "Export", "Other"]
+
+
+# ---------- language. Saved values stay English so Power BI keeps working ----------
+def is_ar():
+    return st.session_state.get("lang", "en") == "ar"
+
+
+def t(en, ar):
+    return ar if is_ar() else en
+
+
+def words():
+    return TEXT["ar" if is_ar() else "en"]
+
+
+def cr(name):  # crop name on screen
+    return crop_names().get(name, name) if is_ar() else name
+
+
+def _tr(table):
+    return lambda name: table.get(name, name) if is_ar() else name
+
+
+ex, pl, cat, unit, why, mkt = (_tr(x) for x in (EXPENSE_AR, PLACE_AR, CATEGORY_AR, UNIT_AR, REASON_AR, MARKET_AR))
+
+
+def month(d, year=True):  # "Sep 2026" or "أيلول 2026"
+    name = MONTH_AR[d.month - 1] if is_ar() else f"{d:%b}"
+    return f"{name} {d.year}" if year else name
+
+
+def jod(v, digits=0):
+    return f"{v:,.{digits}f} {t('JOD', 'دينار')}"
+
+
+# ---------- look ----------
+@st.cache_data
+def b64(name):
+    return base64.b64encode((ASSETS / name).read_bytes()).decode()
+
+
+def html(text, where=st):
+    where.markdown(re.sub(r"\n\s*", "", text), unsafe_allow_html=True)
+
+
+def css():
+    """The site's look: farm photo behind white rounded cards, Poppins and Cairo fonts."""
+    rtl = """
+.block-container, .stApp { direction: rtl; }
+html, body, .stMarkdown, .stMarkdown :is(p, div, td, th, b, a, small), .stApp label p, .stApp button p, button, input, select, textarea { font-family: 'Cairo', 'Segoe UI', sans-serif !important; }
+.stMarkdown, .kpi, .topbar, .tile, .note, .hint, .sect, label, p { text-align: right; }
+.stButton button p, .day, .stDownloadButton button p { text-align: center; }
+.js-plotly-plot, [data-testid="stDataFrame"] { direction: ltr; }
+""" if is_ar() else ""
+    st.markdown("""<style>
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Cairo:wght@400;500;600;700&display=swap');
+html, body, .stMarkdown, .stMarkdown :is(p, div, td, th, b, a, small), .stApp label p, .stApp button p, button, input, select, textarea { font-family: 'Poppins', 'Cairo', 'Segoe UI', sans-serif; }
+.stApp { background: linear-gradient(rgba(246,250,240,.55), rgba(246,250,240,.55)), url("data:image/jpeg;base64,HEROIMG") center bottom / cover fixed; }
+header[data-testid="stHeader"], footer, #MainMenu { display: none; }
+.block-container { max-width: 1240px; padding-top: 1.6rem; padding-bottom: 3rem; }
+[class*="st-key-card"] { background: rgba(255,255,255,.92); border-radius: 18px !important; border: 1px solid rgba(46,125,50,.14) !important; }
+.stMarkdown:has(.topbar) { margin-bottom: 14px; }
+.topbar { display: flex; align-items: center; gap: 16px; background: rgba(255,255,255,.92); border-radius: 20px; padding: 14px 22px; border: 1px solid rgba(46,125,50,.14); }
+.topbar img { width: 54px; height: 54px; } .topbar .t1 { font-size: 26px; font-weight: 700; color: #1B5E20; line-height: 1.15; }
+.topbar p { margin: 2px 0 0; color: #4E6B52; font-size: 14px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 14px; }
+.kpi { display: flex; align-items: center; gap: 14px; background: rgba(255,255,255,.94); border-radius: 18px; padding: 15px 17px; border: 1px solid rgba(46,125,50,.14); }
+.kpi img { width: 48px; height: 48px; flex: none; } .kpi .l { font-size: 13px; color: #4E6B52; }
+.kpi .v { font-size: 23px; font-weight: 700; color: #1B5E20; line-height: 1.25; font-variant-numeric: tabular-nums; } .kpi .v small { font-size: 13px; font-weight: 500; }
+.kpi .s { font-size: 12.5px; color: #5B6E5E; } .kpi.red .v { color: #C0392B; }
+.stMarkdown p.sect { font-size: 17px; font-weight: 600; color: #1B5E20; margin: 0 0 4px; }
+.stMarkdown p.hint, .hint { font-size: 13.5px; color: #5B6E5E; margin: 0 0 6px; }
+.stMarkdown p.lead { font-size: 23px; font-weight: 700; color: #1B5E20; margin: 0 0 4px; line-height: 1.3; text-wrap: balance; }
+.empty { text-align: center; padding: 26px 10px; color: #4E6B52; } .empty img { width: 64px; } .empty p { text-align: center; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+.tile { background: #fff; border: 1px solid #DDE7D5; border-radius: 14px; padding: 13px 15px; }
+.tile .n { font-weight: 600; font-size: 16px; color: #1F2F23; } .tile .v { font-size: 23px; font-weight: 700; color: #1B5E20; font-variant-numeric: tabular-nums; }
+.tile .v small { font-size: 13px; font-weight: 500; color: #5B6E5E; } .tile .s { font-size: 12.5px; color: #5B6E5E; min-height: 19px; }
+.tile .row { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: #5B6E5E; border-top: 1px solid #EBF1E5; padding-top: 6px; margin-top: 6px; }
+.tile .row b { color: #1F2F23; font-weight: 600; white-space: nowrap; }
+.up { color: #1F7A3A; font-weight: 600; } .down { color: #B3392B; font-weight: 600; }
+.days { display: grid; grid-template-columns: repeat(7, minmax(96px, 1fr)); gap: 8px; overflow-x: auto; margin-bottom: 10px; }
+.day { text-align: center; border: 1px solid #DDE7D5; border-radius: 12px; padding: 10px 6px; background: #fff; font-size: 12.5px; color: #5B6E5E; }
+.day b { display: block; font-size: 18px; color: #1F2F23; } .day .ic { font-size: 23px; line-height: 1.4; }
+.note { border-radius: 12px; padding: 11px 15px; margin: 0 0 8px; font-size: 14px; background: #EAF4E1; color: #23402A; }
+.note.warn { background: #FDF1D8; color: #5E4206; } .note.bad { background: #FBE7E3; color: #77241A; }
+.tblwrap { overflow-x: auto; } .tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tbl th { text-align: start; color: #5B6E5E; font-weight: 500; padding: 7px 10px; border-bottom: 1px solid #D3E0C8; white-space: nowrap; }
+.tbl td { padding: 8px 10px; border-bottom: 1px solid #EBF1E5; color: #1F2F23; font-variant-numeric: tabular-nums; }
+.pill { border-radius: 99px; padding: 2px 10px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.pill.ok { background: #E1F0DA; color: #1F6A32; } .pill.low { background: #FDEBC6; color: #744F00; } .pill.out { background: #F9DDD8; color: #8C2A1D; }
+.flow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .flow > div { background: #F1F6EB; border-radius: 12px; padding: 12px 14px; }
+.flow .l, .flow .s { font-size: 13px; color: #5B6E5E; } .flow .v { font-size: 21px; font-weight: 700; color: #1B5E20; }
+[data-testid="stButtonGroup"] :is([role="radiogroup"], [role="group"]), [data-testid="stButtonGroup"] > div { flex-wrap: wrap !important; overflow: visible !important; mask-image: none !important; gap: 6px !important; }
+[data-testid="stButtonGroup"] button { border-radius: 999px !important; font-weight: 500; }
+.stButton > button[kind="primary"], .stFormSubmitButton > button { border-radius: 12px; padding: 0.55rem 1.6rem; font-weight: 600; }
+[data-testid="stForm"] { border: none; padding: 0; }
+.st-key-lang_btn button { border-radius: 999px; font-weight: 600; }
+@media (max-width: 640px) { .flow { grid-template-columns: 1fr; } .days { grid-template-columns: repeat(7, 96px); } .stMarkdown p.lead { font-size: 19px; } .topbar .t1 { font-size: 21px; } .tiles { grid-template-columns: 1fr 1fr; } }
+RTLCSS
+</style>""".replace("HEROIMG", b64("farm-header.jpg")).replace("RTLCSS", rtl), unsafe_allow_html=True)
+
+
+# ---------- moving between pages ----------
+def go(page):
+    st.session_state.page = page
+
+
+def link(label, page, where=st):
+    where.button(label, key=f"go_{page}_{label}", on_click=go, args=(page,))
+
+
+def topbar(sub):
+    html(f'<div class="topbar"><img src="data:image/png;base64,{b64("plant-2.png")}"><div><div class="t1">{words()["title"]}</div><p>{sub}</p></div></div>')
+
+
+def sect(title, hint=""):
+    html(f'<p class="sect">{title}</p>' + (f'<p class="hint">{hint}</p>' if hint else ""))
+
+
+def empty(text):
+    html(f'<div class="empty"><img src="data:image/png;base64,{b64("seeding.png")}"><p>{text}</p></div>')
+
+
+def lang_button():
+    if st.button(words()["lang"], key="lang_btn", width="stretch"):
+        st.session_state.lang = "en" if is_ar() else "ar"
+        st.rerun()
+
+
+def kpis(items):
+    """items: (icon file, label, value, small text, is_bad)"""
+    html('<div class="kpis">' + "".join(
+        f'<div class="kpi{" red" if bad else ""}"><img src="data:image/png;base64,{b64(i)}"><div><div class="l">{l}</div>'
+        f'<div class="v">{v}</div><div class="s">{s}</div></div></div>' for i, l, v, s, bad in items) + "</div>")
+    st.write("")
+
+
+def note(text, kind=""):
+    html(f'<div class="note {kind}">{text}</div>')
+
+
+def esc(x):  # text typed by people is shown as plain text, never as HTML
+    import html as h
+    return h.escape("" if x is None or x != x else str(x)).replace("$", "&#36;")
+
+
+def style(fig, h=320):
+    fig.update_layout(height=h, margin=dict(l=8, r=8, t=8, b=8), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                      font=dict(family="Poppins, Cairo, Segoe UI", color=INK, size=13), dragmode=False,
+                      legend=dict(orientation="h", y=1.12, x=0), hoverlabel=dict(bgcolor="white"), barcornerradius=4)
+    fig.update_xaxes(showgrid=False, linecolor="#CFDDC6")
+    flat = any(getattr(d, "orientation", None) == "h" for d in fig.data)
+    fig.update_yaxes(gridcolor="#E8EFE2", zeroline=False, showgrid=not flat, ticksuffix=" ")
+    return fig
+
+
+def bars(names, values, digits=0, colors=GREEN, h=None, tip=""):
+    """Horizontal bars with the value written at the end of each bar."""
+    import plotly.graph_objects as go
+    values = list(values)
+    fig = go.Figure(go.Bar(x=values, y=list(names), orientation="h", marker_color=colors, text=[f"{v:,.{digits}f}" for v in values], textposition="outside",
+                           cliponaxis=False, hovertemplate=f"%{{y}}: %{{x:,.{digits}f}} {tip}<extra></extra>"))
+    fig.update_layout(xaxis=dict(visible=False, range=[0, max(values + [0]) * 1.14 or 1]), bargap=max(.35, 1 - len(values) * .2))
+    chart(fig, h or 60 + 34 * len(values))
+
+
+def chart(fig, h=320, key=None):
+    st.plotly_chart(style(fig, h), width="stretch", key=key, config={"displayModeBar": False})
+
+
+# ---------- database ----------
+def secret(name):
+    """Read a setting from .streamlit/secrets.toml (laptop) or the Secrets box (Streamlit Cloud)."""
+    try:
+        return st.secrets.get(name, "")
+    except FileNotFoundError:
+        return ""
+
+
+def parse_link(url):
+    """postgresql://USER:PASSWORD@HOST:PORT/DB -> parts (works with symbols in the password)."""
+    rest = url.strip().strip('"').split("://", 1)[1]
+    login, server = rest.rsplit("@", 1)
+    user, password = login.split(":", 1)
+    hostport, _, db = server.partition("/")
+    host, _, port = hostport.partition(":")
+    return dict(host=host, port=port or "5432", dbname=(db.split("?")[0] or "postgres"),
+                user=user, password=password.strip("[]"), sslmode="require", connect_timeout=15)
+
+
+class Database:
+    """One shared connection that reconnects by itself (the free database closes idle ones)."""
+
+    def __init__(self, url):
+        self.url, self.lock, self.conn = url, threading.RLock(), None
+        self._open()
+        with self.conn.cursor() as cur:
+            cur.execute(TABLES_SQL)
+
+    def _open(self):
+        self.conn = psycopg2.connect(**parse_link(self.url))
+        self.conn.autocommit = True
+
+    def alive(self):
+        with self.lock:
+            try:
+                self.conn.cursor().execute("select 1")
+            except (psycopg2.OperationalError, psycopg2.InterfaceError):
+                self._open()
+
+    def query(self, sql, params=None):
+        with self.lock, self.conn.cursor() as cur:
+            cur.execute(sql, params)
+            return pd.DataFrame(cur.fetchall(), columns=[c[0] for c in cur.description])
+
+    def run(self, sql, params=None):
+        with self.lock, self.conn.cursor() as cur:
+            cur.execute(sql, params)
+
+    def together(self, work):
+        """Save several rows as one step: all of them, or none if something fails."""
+        with self.lock:
+            self.run("begin")
+            try:
+                out = work(self)
+                self.run("commit")
+                return out
+            except BaseException:
+                self.run("rollback")
+                raise
+
+
+@st.cache_resource(show_spinner=False)
+def _database(url):
+    return Database(url)
+
+
+def db():
+    return _database(secret("db_url"))
+
+
+PUBLIC = {"dim_crop", "fact_prices", "fact_price_forecast", "fact_yield_forecast", "model_accuracy", "fact_production",
+          "fact_farm_gate_price", "fact_retail_vs_farmgate", "fact_weather_monthly", "fact_cpi", "fact_land_use",
+          "fact_fertilizer", "fact_country_indicators"}
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def public(table):
+    """A whole public-data table, kept for an hour so pages open fast."""
+    assert table in PUBLIC
+    df = db().query(f"select * from public.{table}")
+    if "Date" in df:
+        df["Date"] = pd.to_datetime(df["Date"])
+    return df
+
+
+def crop_names():
+    d = public("dim_crop")
+    return dict(zip(d["Crop"], d["Crop_AR"]))
+
+
+def crops():
+    return public("dim_crop")["Crop"].tolist()
+
+
+# ---------- who can edit: with edit_password set, visitors can look and download, not change ----------
+def can_edit():
+    return not secret("edit_password") or st.session_state.get("editor", False)
+
+
+def ask_password(key="unlock"):
+    T = words()
+    with st.container(border=True, key=f"card_{key}"):
+        with st.form(key, border=False):
+            html(f'<p class="sect">{T["view_only"]}</p><p class="hint">{T["view_hint"]}</p>')
+            typed = st.text_input(T["password"], type="password")
+            if st.form_submit_button(T["unlock"], type="primary"):
+                if hmac.compare_digest(typed.encode(), str(secret("edit_password")).encode()):
+                    st.session_state.editor = True
+                    st.rerun()
+                st.error(T["wrong_password"])
+
+
+# ---------- Excel and CSV downloads ----------
+def to_excel(sheets):
+    """{sheet name: table} -> one Excel file with a bold header, a filter and sensible column widths."""
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl", date_format="yyyy-mm-dd", datetime_format="yyyy-mm-dd") as w:
+        for name, df in sheets.items():
+            df = df.copy()
+            for c in df.columns:
+                if isinstance(df[c].dtype, pd.DatetimeTZDtype):
+                    df[c] = df[c].dt.tz_localize(None)
+            df.to_excel(w, sheet_name=name[:31], index=False)
+            ws = w.sheets[name[:31]]
+            for row in ws.iter_rows(min_row=2):
+                for cell in row:
+                    if cell.data_type == "f":  # typed text that starts with "=" must stay text
+                        cell.data_type = "s"
+            for i, c in enumerate(df.columns, 1):
+                ws.cell(1, i).font = Font(bold=True, color="FFFFFF")
+                ws.cell(1, i).fill = PatternFill("solid", fgColor="2E7D32")
+                longest = max((len(str(v)) for v in df[c].head(200)), default=0)
+                ws.column_dimensions[get_column_letter(i)].width = min(46, max(12, len(str(c)) + 3, longest + 2))
+            ws.freeze_panes = "A2"
+            if len(df):
+                ws.auto_filter.ref = ws.dimensions
+    return buf.getvalue()
+
+
+def download_row(df, name, key):
+    """Excel and CSV buttons for the table behind a chart."""
+    a, b, _ = st.columns([1.3, 1.2, 3])
+    a.download_button(t("Download Excel", "تنزيل Excel"), lambda: to_excel({name: df}), f"{name}.xlsx", XLSX,
+                      key=f"x_{key}", icon=":material/download:", width="stretch", on_click="ignore")
+    b.download_button(t("Download CSV", "تنزيل CSV"), lambda: df.to_csv(index=False).encode("utf-8-sig"), f"{name}.csv", "text/csv",
+                      key=f"c_{key}", icon=":material/download:", width="stretch", on_click="ignore")
+
+
+# ---------- live weather (Open-Meteo, free, no key) ----------
+PLACES = {"Jordan Valley (Deir Alla)": ("الأغوار (دير علا)", 32.19, 35.62), "Amman": ("عمّان", 31.95, 35.93),
+          "Irbid": ("إربد", 32.55, 35.85), "Mafraq": ("المفرق", 32.34, 36.21), "Karak": ("الكرك", 31.18, 35.70),
+          "Aqaba": ("العقبة", 29.53, 35.01)}
+
+
+def place(name):
+    return PLACES[name][0] if is_ar() else name
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _forecast(lat, lon):
+    r = requests.get("https://api.open-meteo.com/v1/forecast", timeout=12, params={
+        "latitude": lat, "longitude": lon, "timezone": "Asia/Amman", "forecast_days": 7,
+        "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,et0_fao_evapotranspiration,"
+                 "wind_speed_10m_max,shortwave_radiation_sum"})
+    r.raise_for_status()
+    d = pd.DataFrame(r.json()["daily"])
+    d.columns = ["Date", "Code", "Temp_max_C", "Temp_min_C", "Rain_mm", "ET0_mm", "Wind_kmh", "Sun_MJ_m2"]
+    return d.assign(Date=pd.to_datetime(d["Date"])).dropna()
+
+
+def forecast(name):
+    """Next 7 days, or None when the weather service does not answer."""
+    try:
+        d = _forecast(*PLACES[name][1:])
+        return d if len(d) else None
+    except Exception as e:
+        print("Open-Meteo error:", e)
+        return None
+
+
+def sky(code):
+    for top, icon in ((0, "☀️"), (2, "🌤️"), (3, "☁️"), (48, "🌫️"), (67, "🌧️"), (77, "🌨️"), (82, "🌦️"), (86, "🌨️")):
+        if code <= top:
+            return icon
+    return "⛈️"
+
+
+DAYS_AR = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
+
+
+def day_cards(d):
+    html('<div class="days">' + "".join(
+        f'<div class="day">{DAYS_AR[r.Date.weekday()] if is_ar() else f"{r.Date:%a %d %b}"}<div class="ic">{sky(r.Code)}</div>'
+        f'<b>{r.Temp_max_C:.0f}°</b>{t("low", "الصغرى")} {r.Temp_min_C:.0f}°<br>{t("rain", "مطر")} {r.Rain_mm:.0f} {t("mm", "ملم")}</div>'
+        for r in d.itertuples()) + "</div>")
+
+
+def weather_advice(d):
+    """Plain warnings from the 7-day forecast: (kind, text)."""
+    out, day = [], lambda r: DAYS_AR[r["Date"].weekday()] if is_ar() else f"{r['Date']:%A}"
+    cold, hot = d.loc[d["Temp_min_C"].idxmin()], d.loc[d["Temp_max_C"].idxmax()]
+    if cold["Temp_min_C"] <= 3:
+        out.append(("bad", t(f"<b>Frost risk on {day(cold)}</b> ({cold['Temp_min_C']:.0f}°). Cover seedlings and close the greenhouses the evening before.",
+                             f"<b>خطر صقيع يوم {day(cold)}</b> ({cold['Temp_min_C']:.0f}°). غطِّ الأشتال وأغلق البيوت البلاستيكية في المساء السابق.")))
+    if hot["Temp_max_C"] >= 38:
+        out.append(("bad", t(f"<b>Very hot on {day(hot)}</b> ({hot['Temp_max_C']:.0f}°). Irrigate early in the morning and plan field work before noon.",
+                             f"<b>حر شديد يوم {day(hot)}</b> ({hot['Temp_max_C']:.0f}°). اسقِ في الصباح الباكر وأنجز العمل قبل الظهر.")))
+    wet = d[d["Rain_mm"] >= 5]
+    if len(wet):
+        r = wet.iloc[0]
+        out.append(("warn", t(f"<b>Rain on {day(r)}</b> ({r['Rain_mm']:.0f} mm). Spraying before it may be washed off, and you can irrigate less.",
+                              f"<b>مطر يوم {day(r)}</b> ({r['Rain_mm']:.0f} ملم). الرش قبله قد يُغسل، ويمكنك تقليل الري.")))
+    windy = d[d["Wind_kmh"] >= 35]
+    if len(windy):
+        r = windy.iloc[0]
+        out.append(("warn", t(f"<b>Strong wind on {day(r)}</b> ({r['Wind_kmh']:.0f} km/h). Avoid spraying and check the plastic covers.",
+                              f"<b>رياح قوية يوم {day(r)}</b> ({r['Wind_kmh']:.0f} كم/س). تجنب الرش وتفقد البلاستيك.")))
+    return out or [("", t("No frost, extreme heat, heavy rain or strong wind in the next 7 days.",
+                          "لا صقيع ولا حر شديد ولا أمطار غزيرة ولا رياح قوية خلال الأيام السبعة القادمة."))]
+
+
+# ---------- prices: what we know now ----------
+def price_view(crop):
+    """Last real price, this month's estimate, and the best month still ahead."""
+    f = public("fact_price_forecast")
+    f = f[f["Crop"] == crop].sort_values("Date")
+    act, fut = f[f["Type"] == "Actual"], f[f["Type"] == "Forecast"]
+    this = pd.Timestamp(date.today().replace(day=1))
+    ahead = fut[fut["Date"] >= this]
+    last = act.iloc[-1]
+    before = act[act["Date"] == last["Date"] - pd.DateOffset(years=1)]
+    return dict(act=act, fut=fut, ahead=ahead, last=last,
+                now=ahead.iloc[0] if len(ahead) and ahead.iloc[0]["Date"] == this else None,
+                best=ahead.loc[ahead["Price_JOD_per_kg"].idxmax()] if len(ahead) else None,
+                low=ahead.loc[ahead["Price_JOD_per_kg"].idxmin()] if len(ahead) else None,
+                year=(last["Price_JOD_per_kg"] / before.iloc[0]["Price_JOD_per_kg"] - 1) if len(before) else None)
+
+
+def price_crops():
+    have = set(public("fact_price_forecast")["Crop"])
+    return [c for c in crops() if c in have]
+
+
+# ---------- warehouse numbers ----------
+STOCK_SQL = """
+select i.id, i.name, i.category, i.unit, i.min_qty,
+  coalesce(sum(case when m.kind='in' then m.quantity else -m.quantity end),0) as left_qty,
+  coalesce(sum(case when m.kind='in' then m.quantity*m.unit_cost_jod else -m.quantity*m.unit_cost_jod end),0) as value_jod,
+  coalesce(sum(m.quantity) filter (where m.kind='out' and m.reason='Used on a crop' and m.move_date > current_date - 30),0) as used_30
+from public.stock_items i left join public.stock_moves m on m.item_id = i.id {where}
+group by i.id order by i.name"""
+
+
+def stock(item_id=None, d=None):
+    s = (d or db()).query(STOCK_SQL.format(where="where i.id = %s" if item_id else ""), (item_id,) if item_id else None)
+    num = ["min_qty", "left_qty", "value_jod", "used_30"]
+    s[num] = s[num].astype(float).where(lambda x: x.abs() > 1e-6, 0.0)
+    s["unit_cost"] = (s["value_jod"] / s["left_qty"]).where(s["left_qty"] > 0, 0.0)
+    s["state"] = ["out" if q <= 0 else "low" if q <= m else "ok" for q, m in zip(s["left_qty"], s["min_qty"])]
+    return s

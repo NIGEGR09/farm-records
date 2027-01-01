@@ -1,0 +1,170 @@
+"""The farm's own money and records: dashboard, add a record, all records."""
+from datetime import date
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+import app_core as a
+from app_core import cr, ex, jod, pl, t, words
+
+
+def farm_tables():
+    q = a.db().query
+    return (q("select * from farm_sales order by sale_date desc, id desc").drop(columns="created_at"),
+            q("select * from farm_expenses order by expense_date desc, id desc").drop(columns="created_at"),
+            q("select * from farm_harvests order by harvest_date desc, id desc").drop(columns="created_at"))
+
+
+def dashboard():
+    T = words()
+    sales, costs, harv = farm_tables()
+    if sales.empty and costs.empty and harv.empty:
+        with st.container(border=True, key="card_none"):
+            a.empty(T["no_records"])
+            a.link(t("Add your first record", "أضف أول سجل"), "add")
+        return
+    costs["crop"] = costs["crop"].fillna("Whole farm")
+    years = sorted({d.year for d in pd.concat([sales["sale_date"], costs["expense_date"], harv["harvest_date"]])}, reverse=True)
+    year = st.segmented_control("Year", ["all"] + years, default="all", label_visibility="collapsed",
+                                format_func=lambda y: T["all_years"] if y == "all" else str(y)) or "all"
+    if year != "all":
+        pick = lambda df, c: df[pd.to_datetime(df[c]).dt.year == year]
+        sales, costs, harv = pick(sales, "sale_date"), pick(costs, "expense_date"), pick(harv, "harvest_date")
+    rev, exp = float(sales["revenue_jod"].sum()), float(costs["amount_jod"].sum())
+    profit = rev - exp
+    a.kpis([("cash.png", T["sales"], jod(rev), T["n_sales"].format(len(sales)), False),
+            ("receipt.png", T["expenses"], jod(exp), T["n_exp"].format(len(costs)), False),
+            ("pig-money.png", T["profit"], jod(profit), T["margin"].format(profit / rev) if rev else "", profit < 0),
+            ("seeding.png", T["harvested"], f"{harv['quantity_kg'].sum():,.0f} {t('kg', 'كغم')}", T["n_crops"].format(harv["crop"].nunique()), False)])
+
+    left, right = st.columns([3, 2])
+    tip = ": %{y:,.0f} " + T["jod"] + "<extra></extra>"
+    with left.container(border=True, key="card_crop"):
+        a.sect(T["by_crop"])
+        by = pd.DataFrame({"Sales": sales.groupby("crop")["revenue_jod"].sum(),
+                           "Expenses": costs[costs["crop"] != "Whole farm"].groupby("crop")["amount_jod"].sum()}).fillna(0)
+        if by.empty:
+            a.empty(T["no_crop"])
+        else:
+            by = by.sort_values("Sales", ascending=False)
+            xs = [cr(x) for x in by.index]
+            fig = go.Figure([go.Bar(name=T["sales"], x=xs, y=by["Sales"], marker_color=a.GREEN),
+                             go.Bar(name=T["expenses"], x=xs, y=by["Expenses"], marker_color=a.ORANGE)])
+            a.chart(fig.update_traces(hovertemplate="%{x}" + tip).update_layout(bargap=max(.35, .85 - len(by) * .12)))
+            a.html(f'<p class="hint">{T["whole_hint"]}</p>')
+    with right.container(border=True, key="card_money"):
+        a.sect(T["money"])
+        if costs.empty:
+            a.empty(T["no_exp"])
+        else:
+            c = costs.groupby("category")["amount_jod"].sum().sort_values()
+            a.bars([ex(x) for x in c.index], c.values, 0, a.ORANGE, 345)
+    with st.container(border=True, key="card_month"):
+        a.sect(T["monthly"])
+        mon = lambda df, d, v: df.assign(m=pd.to_datetime(df[d]).dt.to_period("M").dt.to_timestamp()).groupby("m")[v].sum()
+        mm = pd.DataFrame({"Sales": mon(sales, "sale_date", "revenue_jod"), "Expenses": mon(costs, "expense_date", "amount_jod")}).fillna(0).sort_index()
+        xs = [a.month(x) for x in mm.index]
+        fig = go.Figure([go.Bar(name=T["sales"], x=xs, y=mm["Sales"], marker_color=a.GREEN),
+                         go.Bar(name=T["expenses"], x=xs, y=mm["Expenses"], marker_color=a.ORANGE),
+                         go.Scatter(name=T["profit_so_far"], x=xs, y=(mm["Sales"] - mm["Expenses"]).cumsum(), mode="lines+markers", line=dict(color=a.INK, width=2.5))])
+        a.chart(fig.update_traces(hovertemplate="%{x}" + tip).update_layout(bargap=max(.4, .9 - len(mm) * .1)), 300)
+
+
+def add():
+    T = words()
+    if not a.can_edit():
+        return a.ask_password()
+    crops, run = a.crops(), a.db().run
+    left, right = st.columns([3, 2])
+    with left.container(border=True, key="card_add"):
+        kinds = ["Sale", "Expense", "Harvest"]
+        kind = st.segmented_control("Type", kinds, default="Sale", key="kind", format_func=lambda k: T["kinds"][kinds.index(k)],
+                                    label_visibility="collapsed") or "Sale"
+        with st.form("add", clear_on_submit=True, border=False):
+            c1, c2 = st.columns(2)
+            when = c1.date_input(T["date"], value=date.today(), max_value=date.today(), format="DD/MM/YYYY")
+            c3, c4 = st.columns(2)
+            if kind == "Sale":
+                crop = c2.selectbox(T["crop"], crops, format_func=cr)
+                qty = c3.number_input(T["qty_sold"], min_value=0.0, step=10.0, format="%.0f")
+                price = c4.number_input(T["price"], min_value=0.0, step=0.05, format="%.3f")
+                c5, c6 = st.columns(2)
+                sold_to = c5.selectbox(T["sold_to"], a.SALE_PLACES, format_func=pl)
+                field = c6.text_input(T["field"], placeholder=T["optional"])
+            elif kind == "Expense":
+                category = c2.selectbox(T["exp_type"], a.EXPENSE_TYPES, format_func=ex)
+                amount = c3.number_input(T["amount"], min_value=0.0, step=5.0, format="%.2f")
+                crop = c4.selectbox(T["for_crop"], ["Whole farm"] + crops, format_func=lambda x: T["whole"] if x == "Whole farm" else cr(x))
+                field = st.text_input(T["field"], placeholder=T["optional"])
+            else:
+                crop = c2.selectbox(T["crop"], crops, format_func=cr)
+                qty = c3.number_input(T["qty_harv"], min_value=0.0, step=10.0, format="%.0f")
+                field = c4.text_input(T["field"], placeholder=T["optional"])
+            memo = st.text_input(T["note"], placeholder=T["optional"])
+            if st.form_submit_button(T["save"], type="primary"):
+                if kind == "Sale" and qty > 0 and price > 0:
+                    run("insert into farm_sales (sale_date, crop, field, quantity_kg, price_jod_per_kg, sold_to, note) "
+                        "values (%s,%s,%s,%s,%s,%s,%s)", (when, crop, field or None, qty, price, sold_to, memo or None))
+                    st.toast(T["saved_sale"].format(qty, cr(crop), qty * price), icon="✅")
+                elif kind == "Expense" and amount > 0:
+                    run("insert into farm_expenses (expense_date, category, crop, field, amount_jod, note) values (%s,%s,%s,%s,%s,%s)",
+                        (when, category, None if crop == "Whole farm" else crop, field or None, amount, memo or None))
+                    st.toast(T["saved_exp"].format(ex(category), amount), icon="✅")
+                elif kind == "Harvest" and qty > 0:
+                    run("insert into farm_harvests (harvest_date, crop, field, quantity_kg, note) values (%s,%s,%s,%s,%s)",
+                        (when, crop, field or None, qty, memo or None))
+                    st.toast(T["saved_harv"].format(qty, cr(crop)), icon="✅")
+                else:
+                    st.warning(T["fill"])
+        if kind == "Expense":
+            a.html('<p class="hint">' + t("Bought something you keep in the store, like fertilizer or boxes? Add it on the Warehouse page; it is saved as an expense for you.",
+                                           "اشتريت شيئاً تحفظه في المستودع مثل السماد أو الصناديق؟ أضفه من صفحة المستودع وسيُسجل كمصروف تلقائياً.") + "</p>")
+    with right.container(border=True, key="card_latest"):
+        a.sect(T["latest"])
+        recent = a.db().query("""select * from (
+            select 'sale' k, sale_date d, crop a, quantity_kg q, revenue_jod jod, created_at from farm_sales
+            union all select 'expense', expense_date, category, null::double precision, -amount_jod, created_at from farm_expenses
+            union all select 'harvest', harvest_date, crop, quantity_kg, null::double precision, created_at from farm_harvests
+            ) r order by created_at desc limit 8""")
+        if recent.empty:
+            a.empty(T["latest_empty"])
+        else:
+            kg, comma = t("kg", "كغم"), t(", ", "، ")
+            what = {"sale": lambda r: f"💰 {cr(r.a)}{comma}{r.q:,.0f} {kg}", "expense": lambda r: f"🧾 {ex(r.a)}",
+                    "harvest": lambda r: f"🌾 {cr(r.a)}{comma}{r.q:,.0f} {kg}"}
+            rows = "".join(f"<tr><td>{r.d:%d/%m/%Y}</td><td>{what[r.k](r)}</td><td>{'' if pd.isna(r.jod) else f'{r.jod:,.0f}'}</td></tr>" for r in recent.itertuples())
+            a.html(f'<div class="tblwrap"><table class="tbl"><tr><th>{T["date"]}</th><th>{T["record"]}</th><th>{T["jod"]}</th></tr>{rows}</table></div>')
+
+
+def records():
+    T, C = words(), words()["cols"]
+    which = st.segmented_control("Show", [0, 1, 2], default=0, format_func=lambda i: T["shows"][i], label_visibility="collapsed", key="which") or 0
+    table, dcol = [("farm_sales", "sale_date"), ("farm_expenses", "expense_date"), ("farm_harvests", "harvest_date")][which]
+    df = farm_tables()[which]
+    with st.container(border=True, key="card_records"):
+        if df.empty:
+            return a.empty(T["no_records"])
+        show = df.copy()
+        for col in ("field", "note", "sold_to"):
+            if col in show:
+                show[col] = show[col].fillna("")
+        show["crop"] = show["crop"].map(lambda x: cr(x) if x else T["whole"])
+        if "category" in show:
+            show["category"] = show["category"].map(ex)
+        if "sold_to" in show:
+            show["sold_to"] = show["sold_to"].map(lambda x: pl(x) if x else x)
+        num = lambda name, f: st.column_config.NumberColumn(C[name], format=f)
+        st.dataframe(show, hide_index=True, width="stretch", height=min(420, 40 + 35 * len(df)), column_config={
+            dcol: st.column_config.DateColumn(C["date"], format="DD/MM/YYYY"), "id": st.column_config.NumberColumn(C["id"], width="small"),
+            "quantity_kg": num("quantity_kg", "%.0f"), "price_jod_per_kg": num("price_jod_per_kg", "%.3f"),
+            "revenue_jod": num("revenue_jod", "%.2f"), "amount_jod": num("amount_jod", "%.2f"),
+            "crop": C["crop"], "field": C["field"], "sold_to": C["sold_to"], "note": C["note"], "category": C["category"]})
+        a.download_row(df, table, "rec")
+        if a.can_edit():
+            c1, c2, _ = st.columns([1, 1, 3], vertical_alignment="bottom")
+            rid = c1.selectbox(T["wrong"], df["id"].tolist())
+            if c2.button(T["delete"]):
+                a.db().run(f"delete from {table} where id = %s", (int(rid),))
+                st.toast(T["deleted"].format(rid), icon="🗑️")
+                st.rerun()

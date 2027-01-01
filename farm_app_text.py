@@ -4,7 +4,7 @@ so the Power BI dashboard keeps working; only what is shown on screen changes.""
 TEXT = {
     "en": {
         "title": "Farm Records",
-        "sub": "Sales, expenses and harvests of your farm, with market price forecasts. Saved in Supabase, shown in Power BI.",
+        "sub": "Prices, weather, stock and farm money in one place",
         "setup_sub": "First-time setup: connect the app to your Supabase database",
         "paste": "Paste your Supabase link", "paste_hint": "Supabase > Connect > Session pooler, with your password in it. It is saved only on this computer.",
         "save_connect": "Save and connect", "no_connect": "Could not connect",
@@ -22,7 +22,7 @@ TEXT = {
         "saved_sale": "Saved: {:,.0f} kg of {} for {:,.2f} JOD", "saved_exp": "Saved: {}, {:,.2f} JOD",
         "saved_harv": "Saved: {:,.0f} kg of {} harvested", "fill": "Please fill in the quantity, price or amount (more than 0).",
         "latest": "Latest records", "latest_empty": "Your saved records will show here.", "record": "Record",
-        "harvest_word": "harvest", "no_fc": "No forecast in the database yet. Run 2_forecast.py and 3_upload_to_supabase.py.",
+        "harvest_word": "harvest", "no_fc": "No forecast in the database yet. ",
         "price_now": "Price now ({})", "per_kg": "per kg, retail", "fc_month": "Forecast {}", "vs_now": "{:+.2f} vs now",
         "best": "Best month to sell", "lowest": "Lowest month", "about": "about {:.2f} JOD/kg",
         "chart_title": "{}: retail price, last 3 years and next 12 months", "range": "80% range", "actual": "Actual",
@@ -33,13 +33,13 @@ TEXT = {
         "deleted": "Record {} deleted", "jod": "JOD",
         "cols": {"id": "ID", "date": "Date", "crop": "Crop", "field": "Field", "quantity_kg": "Kg", "price_jod_per_kg": "JOD/kg",
                  "revenue_jod": "Revenue (JOD)", "sold_to": "Sold to", "note": "Note", "category": "Type", "amount_jod": "Amount (JOD)"},
-        "view_only": "View only", "view_hint": "You can look at everything. To add or delete records, enter the farm password.",
+        "view_only": "View only", "view_hint": "You can look at and download everything. To add or change records, enter the farm password.",
         "password": "Farm password", "unlock": "Unlock", "wrong_password": "Wrong password",
         "lang": "العربية",
     },
     "ar": {
         "title": "سجلات المزرعة",
-        "sub": "مبيعات ومصاريف وحصاد مزرعتك، مع توقعات أسعار السوق. تُحفظ في Supabase وتظهر في Power BI.",
+        "sub": "الأسعار والطقس والمخزون وحسابات المزرعة في مكان واحد",
         "setup_sub": "الإعداد لأول مرة: اربط التطبيق بقاعدة بيانات Supabase",
         "paste": "الصق رابط Supabase", "paste_hint": "من Supabase اختر Connect ثم Session pooler، مع كلمة السر. يُحفظ على هذا الجهاز فقط.",
         "save_connect": "حفظ واتصال", "no_connect": "تعذّر الاتصال",
@@ -57,7 +57,7 @@ TEXT = {
         "saved_sale": "تم الحفظ: {:,.0f} كغم من {} بقيمة {:,.2f} دينار", "saved_exp": "تم الحفظ: {}، {:,.2f} دينار",
         "saved_harv": "تم الحفظ: حصاد {:,.0f} كغم من {}", "fill": "رجاءً أدخل الكمية أو السعر أو المبلغ (أكبر من صفر).",
         "latest": "آخر السجلات", "latest_empty": "ستظهر سجلاتك المحفوظة هنا.", "record": "السجل",
-        "harvest_word": "حصاد", "no_fc": "لا توجد توقعات في قاعدة البيانات بعد. شغّل 2_forecast.py ثم 3_upload_to_supabase.py.",
+        "harvest_word": "حصاد", "no_fc": "لا توجد توقعات في قاعدة البيانات بعد. ",
         "price_now": "السعر الآن ({})", "per_kg": "للكغم، سعر التجزئة", "fc_month": "التوقع {}", "vs_now": "{:+.2f} عن الآن",
         "best": "أفضل شهر للبيع", "lowest": "أقل شهر", "about": "حوالي {:.2f} دينار/كغم",
         "chart_title": "{}: سعر التجزئة، آخر 3 سنوات و12 شهراً قادمة", "range": "مدى 80%", "actual": "الفعلي",
@@ -68,7 +68,7 @@ TEXT = {
         "deleted": "تم حذف السجل {}", "jod": "دينار",
         "cols": {"id": "الرقم", "date": "التاريخ", "crop": "المحصول", "field": "الحقل", "quantity_kg": "كغم", "price_jod_per_kg": "دينار/كغم",
                  "revenue_jod": "الإيراد (دينار)", "sold_to": "بيع إلى", "note": "ملاحظة", "category": "النوع", "amount_jod": "المبلغ (دينار)"},
-        "view_only": "للمشاهدة فقط", "view_hint": "يمكنك مشاهدة كل شيء. لإضافة السجلات أو حذفها، أدخل كلمة سر المزرعة.",
+        "view_only": "للمشاهدة فقط", "view_hint": "يمكنك مشاهدة كل شيء وتنزيله. لإضافة السجلات أو تغييرها، أدخل كلمة سر المزرعة.",
         "password": "كلمة سر المزرعة", "unlock": "فتح", "wrong_password": "كلمة السر غير صحيحة",
         "lang": "English",
     },
@@ -80,3 +80,15 @@ EXPENSE_AR = {"Seeds and seedlings": "بذور وأشتال", "Fertilizer": "س�
 PLACE_AR = {"Central market (Amman)": "السوق المركزي (عمّان)", "Local market": "سوق محلي", "Trader at the farm": "تاجر في المزرعة",
             "Export": "تصدير", "Other": "أخرى"}
 MONTH_AR = ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"]
+
+# Warehouse words (saved in English, shown in both)
+CATEGORY_AR = {"Seeds and seedlings": "بذور وأشتال", "Fertilizer": "سماد", "Pesticides": "مبيدات", "Packaging": "تعبئة وتغليف",
+               "Plastic and greenhouse": "بلاستيك وبيوت بلاستيكية", "Fuel": "وقود", "Irrigation parts": "قطع ري",
+               "Tools and spare parts": "عدد وقطع غيار", "Other": "أخرى"}
+UNIT_AR = {"kg": "كغم", "litre": "لتر", "bag": "كيس", "box": "صندوق", "piece": "قطعة", "roll": "لفة", "metre": "متر", "seedling": "شتلة"}
+REASON_AR = {"Bought": "شراء", "Already in the store": "موجود مسبقاً في المستودع", "Returned": "إرجاع", "Used on a crop": "استُخدم على محصول",
+             "General farm use": "استخدام عام في المزرعة", "Damaged or expired": "تالف أو منتهي الصلاحية", "Sold or given away": "بيع أو إعطاء",
+             "Count correction": "تصحيح جرد"}
+MARKET_AR = {"Ajloun": "عجلون", "Al Aqaba": "العقبة", "Al Balqa": "البلقاء", "Al Karak": "الكرك", "Al Mafraq": "المفرق",
+             "Al Tafilah": "الطفيلة", "Amman": "عمّان", "Irbid": "إربد", "Jarash": "جرش", "Maan": "معان", "Madaba": "مادبا",
+             "Zarqa": "الزرقاء", "Jordan Valley": "الأغوار", "National Average": "متوسط الأردن"}
