@@ -45,7 +45,17 @@ def show():
             m, b = acc.iloc[0]["MAPE_model_pct"], acc.iloc[0]["MAPE_simple_baseline_pct"]
             a.note(T["callout"].format(m, T["better"] if m < b else T["not_better"], b))
 
-    p = a.public("fact_prices")
+    with st.container(border=True, key="card_numbers"):
+        a.sect(t(f"{cr(crop)}: the real prices, month by month", f"{cr(crop)}: الأسعار الحقيقية شهراً بشهر"),
+               t("JOD per kg, average of the governorate markets. Published by WFP. A dash means no price for that month.",
+                 "دينار للكغم، متوسط أسواق المحافظات. المصدر: برنامج الأغذية العالمي. الشرطة تعني عدم وجود سعر لذلك الشهر."))
+        a.year_table(v["act"][v["act"]["Date"] > v["act"]["Date"].max() - pd.DateOffset(years=5)], "Price_JOD_per_kg", key=f"p_{crop}", average="mean")
+        if len(v["ahead"]):
+            a.sect(t("The forecast in numbers", "التوقعات بالأرقام"), t("Our estimate, not real prices.", "تقديرنا وليست أسعاراً حقيقية."))
+            rows = "".join(f'<tr><td>{month(r.Date)}</td><td><b>{r.Price_JOD_per_kg:.2f}</b></td><td>{r.Low_80:.2f}</td><td>{r.High_80:.2f}</td></tr>' for r in v["ahead"].itertuples())
+            a.html(f'<div class="tblwrap"><table class="tbl"><tr><th>{t("Month", "الشهر")}</th><th>{t("Estimate", "التقدير")}</th><th>{t("Likely lowest", "الأدنى المحتمل")}</th><th>{t("Likely highest", "الأعلى المحتمل")}</th></tr>{rows}</table></div>')
+
+    p = a.shown("fact_prices")
     p = p[(p["Crop"] == crop) & (~p["Is_National"].astype(bool))]
     left, right = st.columns(2)
     with left.container(border=True, key="card_mk"):
@@ -65,7 +75,7 @@ def show():
         names = [month(pd.Timestamp(2026, i, 1), year=False) for i in avg.index]
         a.bars(names[::-1], avg.values[::-1], 2, [a.ORANGE if i == top else a.GREEN for i in avg.index][::-1], h=420)
 
-    share = a.public("fact_retail_vs_farmgate")
+    share = a.shown("fact_retail_vs_farmgate")
     share = share[share["Crop"] == crop].sort_values("Year")
     if len(share):
         with st.container(border=True, key="card_share"):
@@ -77,5 +87,7 @@ def show():
                              go.Scatter(x=share["Year"], y=share["Farm_gate_JOD_per_kg"], name=t("Farm price", "سعر المزرعة"), line=dict(color=a.GREEN, width=2.5), mode="lines+markers")])
             fig.update_traces(hovertemplate="%{x}: %{y:.2f}<extra></extra>")
             a.chart(fig.update_layout(yaxis=dict(title=T["jod_kg"], rangemode="tozero"), xaxis=dict(dtick=2)), 280)
+            rows = "".join(f"<tr><td>{r.Year}</td><td>{r.Farm_gate_JOD_per_kg:.2f}</td><td>{r.Retail_JOD_per_kg:.2f}</td><td>{r.Farm_share_of_retail_pct:.0f}%</td></tr>" for r in share.iloc[::-1].itertuples())
+            a.html(f'<div class="tblwrap"><table class="tbl"><tr><th>{t("Year", "السنة")}</th><th>{t("Farm price", "سعر المزرعة")}</th><th>{t("Shop price", "سعر المستهلك")}</th><th>{t("Farmer gets", "حصة المزارع")}</th></tr>{rows}</table></div>')
     a.html(f'<p class="sect">{t("Take these prices with you", "خذ هذه الأسعار معك")}</p>')
     a.download_row(p.drop(columns="Is_National").sort_values(["Date", "Market"], ascending=[False, True]), f"Prices {crop}".replace("/", "-"), "prices")

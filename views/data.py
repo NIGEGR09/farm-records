@@ -1,4 +1,4 @@
-"""Data and Excel: look at and download every public table, download the farm's records, import an Excel file."""
+"""Data and Excel: look at and download a selection of the public data, download the farm's records, import an Excel file."""
 import io
 from datetime import date
 
@@ -12,18 +12,12 @@ from views.farm import farm_tables
 
 # table: (English name, Arabic name, English description, Arabic description, source, link)
 SETS = {
-    "fact_prices": ("Vegetable prices by market", "أسعار الخضار حسب السوق", "Monthly shop price per kg in 12 governorates, 6 crops.", "سعر المستهلك الشهري للكغم في 12 محافظة، 6 محاصيل.", "WFP (HDX)", "https://data.humdata.org/dataset/wfp-food-prices-for-jordan"),
-    "fact_price_forecast": ("Price forecast", "توقعات الأسعار", "Real prices and our 12-month forecast, with the likely range.", "الأسعار الحقيقية وتوقعاتنا لمدة 12 شهراً مع المدى المحتمل.", "WFP + SARIMA", ""),
-    "fact_farm_gate_price": ("Farm prices", "أسعار المزرعة", "Yearly price the farmer receives, 15 crops.", "السعر السنوي الذي يستلمه المزارع، 15 محصولاً.", "FAOSTAT", "https://www.fao.org/faostat/en/#data/PP"),
-    "fact_retail_vs_farmgate": ("Shop price and farm price", "سعر المستهلك وسعر المزرعة", "The farmer's part of the shop price, by year.", "حصة المزارع من سعر المستهلك حسب السنة.", "FAOSTAT, WFP", ""),
-    "fact_production": ("Crop production", "إنتاج المحاصيل", "Area, production and yield in Jordan since 1961.", "المساحة والإنتاج والإنتاجية في الأردن منذ 1961.", "FAOSTAT", "https://www.fao.org/faostat/en/#data/QCL"),
-    "fact_yield_forecast": ("Yield forecast", "توقعات الإنتاجية", "Past yields and our forecast, 12 crops.", "الإنتاجية السابقة وتوقعاتنا، 12 محصولاً.", "FAOSTAT + ARIMA", ""),
-    "fact_weather_monthly": ("Weather by month", "الطقس الشهري", "Temperature, rain, water loss, sunlight and humidity for the Jordan Valley and Amman.", "الحرارة والمطر والتبخر والشمس والرطوبة للأغوار وعمّان.", "Open-Meteo, NASA POWER", "https://open-meteo.com"),
-    "fact_fertilizer": ("Fertilizer use", "استخدام الأسمدة", "Fertilizer used in Jordan by year.", "الأسمدة المستخدمة في الأردن حسب السنة.", "FAOSTAT", "https://www.fao.org/faostat/en/#data/RFN"),
-    "fact_land_use": ("Farm land", "الأراضي الزراعية", "Cropland and other land types by year.", "الأراضي المزروعة وأنواع الأراضي حسب السنة.", "FAOSTAT", "https://www.fao.org/faostat/en/#data/RL"),
-    "fact_cpi": ("Food price index", "مؤشر أسعار الغذاء", "How food and general prices changed (2015 = 100).", "تغير أسعار الغذاء والأسعار العامة (2015 = 100).", "FAOSTAT", "https://www.fao.org/faostat/en/#data/CP"),
-    "fact_country_indicators": ("Country figures", "مؤشرات الأردن", "Farming's part of water use, jobs and the economy.", "حصة الزراعة من المياه والوظائف والاقتصاد.", "World Bank", "https://data.worldbank.org/country/jordan"),
-    "model_accuracy": ("How good the forecasts are", "دقة التوقعات", "Test results of every forecast model.", "نتائج اختبار كل نموذج توقع.", "Our tests", ""),
+    "fact_prices": ("Vegetable prices by market", "أسعار الخضار حسب السوق", "Monthly shop price per kg in 12 governorates, 6 crops, last 5 years.", "سعر المستهلك الشهري للكغم في 12 محافظة، 6 محاصيل، آخر 5 سنوات.", "WFP (HDX)", "https://data.humdata.org/dataset/wfp-food-prices-for-jordan"),
+    "fact_price_forecast": ("Price forecast", "توقعات الأسعار", "Real prices of the last 5 years and our 12-month forecast, with the likely range.", "الأسعار الحقيقية لآخر 5 سنوات وتوقعاتنا لمدة 12 شهراً مع المدى المحتمل.", "WFP + SARIMA", ""),
+    "fact_farm_gate_price": ("Farm prices", "أسعار المزرعة", "Yearly price the farmer receives, 15 crops, last 7 years.", "السعر السنوي الذي يستلمه المزارع، 15 محصولاً، آخر 7 سنوات.", "FAOSTAT", "https://www.fao.org/faostat/en/#data/PP"),
+    "fact_retail_vs_farmgate": ("Shop price and farm price", "سعر المستهلك وسعر المزرعة", "The farmer's part of the shop price, last 7 years.", "حصة المزارع من سعر المستهلك، آخر 7 سنوات.", "FAOSTAT, WFP", ""),
+    "fact_production": ("Crop production", "إنتاج المحاصيل", "Area, production and yield in Jordan, last 10 years.", "المساحة والإنتاج والإنتاجية في الأردن، آخر 10 سنوات.", "FAOSTAT", "https://www.fao.org/faostat/en/#data/QCL"),
+    "fact_weather_monthly": ("Weather by month", "الطقس الشهري", "Temperature, rain, water loss, sunlight and humidity for the Jordan Valley and Amman, last 5 years.", "الحرارة والمطر والتبخر والشمس والرطوبة للأغوار وعمّان، آخر 5 سنوات.", "Open-Meteo, NASA POWER", "https://open-meteo.com"),
 }
 
 
@@ -49,7 +43,7 @@ def farm_sheets():
 
 def public_sheets():
     about = pd.DataFrame([(v[0], v[2], v[4], v[5]) for v in SETS.values()], columns=["Sheet", "What it is", "Source", "Link"])
-    return {"About": about, **{v[0]: a.public(k) for k, v in SETS.items()}}
+    return {"About": about, **{v[0]: a.shown(k) for k, v in SETS.items()}}
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -60,10 +54,10 @@ def public_file():
 def library():
     l, r = st.columns(2)
     with l.container(border=True, key="card_all"):
-        a.sect(t("All public data in one Excel file", "كل البيانات العامة في ملف Excel واحد"),
-               t(f"{len(SETS)} tables about Jordan: prices, forecasts, production, weather and more, with their sources.",
-                 f"{len(SETS)} جدولاً عن الأردن: الأسعار والتوقعات والإنتاج والطقس وغيرها، مع مصادرها."))
-        st.download_button(t("Download everything", "تنزيل الكل"), public_file, "Jordan vegetable data.xlsx", a.XLSX, type="primary",
+        a.sect(t("Public data in one Excel file", "البيانات العامة في ملف Excel واحد"),
+               t(f"{len(SETS)} tables about Jordan: prices, forecast, farm prices, production and weather, with their sources.",
+                 f"{len(SETS)} جداول عن الأردن: الأسعار والتوقعات وأسعار المزرعة والإنتاج والطقس، مع مصادرها."))
+        st.download_button(t("Download public data", "تنزيل البيانات العامة"), public_file, "Jordan vegetable data.xlsx", a.XLSX, type="primary",
                            icon=":material/download:", on_click="ignore")
     with r.container(border=True, key="card_mine"):
         a.sect(t("Your farm in one Excel file", "مزرعتك في ملف Excel واحد"),
@@ -74,7 +68,7 @@ def library():
         a.sect(t("Look through the data", "تصفح البيانات"))
         k = st.selectbox(t("Choose a table", "اختر جدولاً"), list(SETS), format_func=lambda x: SETS[x][1 if a.is_ar() else 0])
         en, ar, d_en, d_ar, src, url = SETS[k]
-        df = a.public(k)
+        df = a.shown(k)
         src = f'<a href="{url}" target="_blank">{src}</a>' if url else src
         a.html(f'<p class="hint">{t(d_en, d_ar)} {t("Source", "المصدر")}: {src}</p>')
         c = st.columns(2)
@@ -96,8 +90,8 @@ def library():
             "Year": st.column_config.NumberColumn(t(*HEADS["Year"]), format="%d")})
         a.html('<p class="hint">' + t(f"{len(df):,} rows. The download has these same rows.", f"{len(df):,} صفاً. التنزيل يحتوي الصفوف نفسها.") + "</p>")
         a.download_row(df, en, f"lib_{k}")
-    a.note(t("<b>What is missing:</b> published shop prices cover 6 crops and end in September 2026, yearly crop figures end in 2024, and our monthly weather history ends in December 2025. The 7-day weather on the first page is live.",
-             "<b>ما ينقص:</b> أسعار المستهلك المنشورة تغطي 6 محاصيل وتنتهي في أيلول 2026، وأرقام المحاصيل السنوية تنتهي في 2024، وسجل الطقس الشهري ينتهي في كانون الأول 2025. أما طقس الأيام السبعة في الصفحة الأولى فهو مباشر."))
+    a.note(t("<b>Good to know:</b> this is a selection of the data we collected, with the most recent years. Published shop prices cover 6 crops and end in September 2026, yearly crop figures end in 2024, and our monthly weather history ends in December 2025. The 7-day weather on the first page is live.",
+             "<b>للعلم:</b> هذه مختارات من البيانات التي جمعناها، من أحدث السنوات. أسعار المستهلك المنشورة تغطي 6 محاصيل وتنتهي في أيلول 2026، وأرقام المحاصيل السنوية تنتهي في 2024، وسجل الطقس الشهري ينتهي في كانون الأول 2025. أما طقس الأيام السبعة في الصفحة الأولى فهو مباشر."))
 
 
 # ---------- import ----------

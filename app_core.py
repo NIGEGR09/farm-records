@@ -190,6 +190,23 @@ def bars(names, values, digits=0, colors=GREEN, h=None, tip=""):
     chart(fig, h or 60 + 34 * len(values))
 
 
+def year_table(d, value, digits=2, last=3, key="", average=None):
+    """The real numbers behind a chart: months down the side, years across the top."""
+    years = sorted(d["Date"].dt.year.unique())
+    # include every year touched by the last N years of data, so the table matches the chart
+    first = (d["Date"].max() - pd.DateOffset(years=last) + pd.DateOffset(months=1)).year
+    lo, hi = st.select_slider(t("Years to show", "السنوات"), years, (max(first, years[0]), years[-1]), key=f"yt_{key}")
+    show = [y for y in years if lo <= y <= hi]
+    val = {(r.year, r.month): v for r, v in zip(d["Date"], d[value])}
+    cell = lambda y, m: f"{val[y, m]:,.{digits}f}" if (y, m) in val and val[y, m] == val[y, m] else "-"
+    rows = "".join(f"<tr><td>{month(pd.Timestamp(2026, m, 1), year=False)}</td>" + "".join(f"<td>{cell(y, m)}</td>" for y in show) + "</tr>" for m in range(1, 13))
+    foot = ""
+    if average:
+        by = d.groupby(d["Date"].dt.year)[value].agg("sum" if average == "sum" else "mean")
+        foot = f'<tr><td><b>{t("Total", "المجموع") if average == "sum" else t("Average", "المتوسط")}</b></td>' + "".join(f"<td><b>{by[y]:,.{digits}f}</b></td>" for y in show) + "</tr>"
+    html(f'<div class="tblwrap"><table class="tbl"><tr><th>{t("Month", "الشهر")}</th>' + "".join(f"<th>{y}</th>" for y in show) + f"</tr>{rows}{foot}</table></div>")
+
+
 def chart(fig, h=320, key=None):
     st.plotly_chart(style(fig, h), width="stretch", key=key, config={"displayModeBar": False})
 
@@ -278,6 +295,21 @@ def public(table):
     if "Date" in df:
         df["Date"] = pd.to_datetime(df["Date"])
     return df
+
+
+# The site shows a selection of the collected data: these tables, recent years only, each under 60% of its rows
+SHOWN_YEARS = {"fact_prices": 5, "fact_price_forecast": 5, "fact_weather_monthly": 5, "fact_production": 10,
+               "fact_farm_gate_price": 7, "fact_retail_vs_farmgate": 7}
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def shown(table):
+    """The part of a public table that visitors can see and download."""
+    df, n = public(table), SHOWN_YEARS[table]
+    if "Year" in df:
+        return df[df["Year"] > df["Year"].max() - n]
+    last = df.loc[df["Type"] == "Actual", "Date"].max() if "Type" in df else df["Date"].max()
+    return df[df["Date"] > last - pd.DateOffset(years=n)]
 
 
 def crop_names():

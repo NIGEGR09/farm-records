@@ -68,7 +68,15 @@ def show():
         fig = go.Figure([go.Bar(x=names, y=n["Rain_mm"], name=t("Rain", "المطر"), marker_color=a.BLUE),
                          go.Bar(x=names, y=n["ET0_mm"], name=t("Water lost", "الماء المفقود"), marker_color=a.ORANGE)])
         a.chart(fig.update_traces(hovertemplate="%{x}: %{y:.0f}<extra></extra>").update_layout(bargap=.3), 290)
-    a.download_row(w.sort_values("Date"), f"Weather {near}", "weather")
+    recent = a.shown("fact_weather_monthly")
+    recent = recent[recent["Location"] == near]
+    with st.container(border=True, key="card_past"):
+        a.sect(t("Past weather, month by month", "الطقس السابق شهراً بشهر"), t(f"{near}, real records. Choose what to see.", f"{a.mkt(near)}، سجلات حقيقية. اختر ما تريد رؤيته."))
+        what = {"Rain_mm": t("Rain (mm)", "المطر (ملم)"), "Temp_max_C": t("Day temperature (°C)", "حرارة النهار (°م)"), "Temp_min_C": t("Night temperature (°C)", "حرارة الليل (°م)"),
+                "ET0_mm": t("Water lost (mm)", "الماء المفقود (ملم)"), "Humidity_pct": t("Humidity (%)", "الرطوبة (%)")}
+        m = st.segmented_control("Measure", list(what), default="Rain_mm", format_func=what.get, label_visibility="collapsed", key="past_what") or "Rain_mm"
+        a.year_table(recent, m, digits=0 if m.endswith(("mm", "pct")) else 1, key=f"w_{near}", average="sum" if m.endswith("mm") else "mean")
+    a.download_row(recent.sort_values("Date"), f"Weather {near}", "weather")
 
     a.html(f'<p class="sect">{t("Would solar panels help?", "هل تفيد الألواح الشمسية؟")}</p>')
     with st.container(border=True, key="card_solar"):

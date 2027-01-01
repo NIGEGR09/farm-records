@@ -83,4 +83,4 @@ def show():
              t(f"{wat['Year']}, World Bank", f"{wat['Year']}، البنك الدولي"), False),
             ("plant-2.png", t("Jordan's largest vegetable crop", "أكبر محصول خضار في الأردن"), cr(pr["Crop"]),
              t(f"{pr['Production_t']:,.0f} tonnes in {pr['Year']}, FAOSTAT", f"{pr['Production_t']:,.0f} طن في {pr['Year']}، FAOSTAT"), False)])
-    a.link(t("Download all the data", "نزّل كل البيانات"), "data")
+    a.link(t("See and download the data", "شاهد البيانات ونزّلها"), "data")
