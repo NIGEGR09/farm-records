@@ -244,7 +244,7 @@ def show():
         acts = {"out": t("Take out", "إخراج"), "in": t("Add stock", "إضافة مخزون"), "new": t("New item", "مادة جديدة"), "log": t("History", "سجل الحركات")}
         if not edit:
             acts.pop("new")
-        act = st.segmented_control("Action", list(acts), default="out", format_func=acts.get, label_visibility="collapsed", key="act") or "out"
+        act = st.segmented_control("Action", list(acts), default="out", format_func=acts.get, required=True, label_visibility="collapsed", key="act") or "out"
         {"out": lambda: take_out(s, edit), "in": lambda: put_in(s, edit), "new": lambda: new_item(s), "log": lambda: history(s, edit)}[act]()
     if len(used):
         with st.container(border=True, key="card_used"):

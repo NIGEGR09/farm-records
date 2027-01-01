@@ -14,6 +14,7 @@ from views import data, farm, home, planner, prices, warehouse, weather
 
 st.set_page_config(page_title="Farm Records", page_icon=str(a.ASSETS / "plant-2.png"), layout="wide")
 st.session_state.setdefault("lang", "en")
+st.session_state.setdefault("dark", st.query_params.get("mode") == "dark")
 a.css()
 T = a.words()
 
@@ -33,11 +34,11 @@ if not a.secret("db_url"):  # first run on a new computer
                 st.error(f"{T['no_connect']}: {e}")
     st.stop()
 
-head, lang = st.columns([8, 1], vertical_alignment="center")
-with head:
+with st.container(key="top"):
     a.topbar(T["sub"])
-with lang:
-    a.lang_button()
+    with st.container(horizontal=True, key="tools"):
+        a.dark_button()
+        a.lang_button()
 try:
     a.db().alive()
     a.crops()
@@ -47,17 +48,17 @@ except Exception as e:
     st.stop()
 
 PAGES = {
-    "home": (t("🏠 Today", "🏠 اليوم"), home.show),
-    "prices": (t("📈 Market prices", "📈 أسعار السوق"), prices.show),
-    "weather": (t("🌦️ Weather and water", "🌦️ الطقس والمياه"), weather.show),
-    "planner": (t("🌱 Crop planner", "🌱 تخطيط المحاصيل"), planner.show),
-    "store": (t("📦 Warehouse", "📦 المستودع"), warehouse.show),
-    "money": (t("💰 My profit", "💰 أرباحي"), farm.dashboard),
-    "add": (t("➕ Add record", "➕ إضافة سجل"), farm.add),
-    "records": (t("📋 Records", "📋 السجلات"), farm.records),
-    "data": (t("📥 Data and Excel", "📥 البيانات و Excel"), data.show),
+    "home": (t(":material/home: Today", ":material/home: اليوم"), home.show),
+    "prices": (t(":material/trending_up: Market prices", ":material/trending_up: أسعار السوق"), prices.show),
+    "weather": (t(":material/partly_cloudy_day: Weather and water", ":material/partly_cloudy_day: الطقس والمياه"), weather.show),
+    "planner": (t(":material/potted_plant: Crop planner", ":material/potted_plant: تخطيط المحاصيل"), planner.show),
+    "store": (t(":material/inventory_2: Warehouse", ":material/inventory_2: المستودع"), warehouse.show),
+    "money": (t(":material/payments: My profit", ":material/payments: أرباحي"), farm.dashboard),
+    "add": (t(":material/add_circle: Add record", ":material/add_circle: إضافة سجل"), farm.add),
+    "records": (t(":material/list_alt: Records", ":material/list_alt: السجلات"), farm.records),
+    "data": (t(":material/download: Data and Excel", ":material/download: البيانات و Excel"), data.show),
 }
 st.session_state.setdefault("page", "home")
-page = st.segmented_control("Page", list(PAGES), format_func=lambda k: PAGES[k][0], label_visibility="collapsed", key="page")
+page = st.segmented_control("Page", list(PAGES), format_func=lambda k: PAGES[k][0], required=True, label_visibility="collapsed", key="page")
 page = st.session_state["shown"] = page or st.session_state.get("shown", "home")  # clicking the open page keeps it open
 st.fragment(PAGES[page][1])()  # clicks inside a page redraw that page only, which is much faster

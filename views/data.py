@@ -278,7 +278,7 @@ def excel():
 
 def show():
     tabs = {"down": t("Download data", "تنزيل البيانات"), "up": t("Import from Excel", "استيراد من Excel")}
-    tab = st.segmented_control("Data", list(tabs), default="down", format_func=tabs.get, label_visibility="collapsed", key="data_tab") or "down"
+    tab = st.segmented_control("Data", list(tabs), default="down", format_func=tabs.get, required=True, label_visibility="collapsed", key="data_tab") or "down"
     if tab == "down":
         library()
     elif a.can_edit():

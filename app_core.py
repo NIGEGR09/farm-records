@@ -19,7 +19,9 @@ from farm_app_text import CATEGORY_AR, EXPENSE_AR, MARKET_AR, MONTH_AR, PLACE_AR
 HERE = Path(__file__).parent
 ASSETS = HERE / "assets"
 SECRETS = HERE / ".streamlit" / "secrets.toml"
-GREEN, ORANGE, BLUE, INK = "#2E7D32", "#E08A00", "#2F80C4", "#1F2F23"
+# Chart colours for light and dark mode. Used as a.GREEN, a.ORANGE, a.BLUE, a.INK: the right set is picked for each visitor.
+LIGHT = dict(GREEN="#2E7D32", ORANGE="#E08A00", BLUE="#2F80C4", INK="#1F2F23", AXIS="#CFDDC6", GRID="#E8EFE2", BOX="#FFFFFF")
+DARK = dict(GREEN="#1F9A63", ORANGE="#C4761B", BLUE="#4A8FD6", INK="#E6F0E6", AXIS="#3B5042", GRID="#2A3B30", BOX="#22342A")
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 EXPENSE_TYPES = ["Seeds and seedlings", "Fertilizer", "Pesticides", "Irrigation water", "Electricity",
                  "Fuel", "Workers", "Plastic and greenhouse", "Transport", "Packaging", "Rent", "Other"]
@@ -60,6 +62,27 @@ def jod(v, digits=0):
 
 
 # ---------- look ----------
+def is_dark():
+    return st.session_state.get("dark", False)
+
+
+def __getattr__(name):  # a.GREEN and friends follow the visitor's light or dark mode
+    if name in LIGHT:
+        return (DARK if is_dark() else LIGHT)[name]
+    raise AttributeError(name)
+
+
+def dark_button():
+    if st.button(t("Light", "فاتح") if is_dark() else t("Dark", "داكن"), key="dark_btn", width="stretch",
+                 icon=":material/light_mode:" if is_dark() else ":material/dark_mode:"):
+        st.session_state.dark = not is_dark()
+        if is_dark():  # kept in the link, so reloading the page keeps the choice
+            st.query_params["mode"] = "dark"
+        else:
+            st.query_params.pop("mode", None)
+        st.rerun()
+
+
 @st.cache_data
 def b64(name):
     return base64.b64encode((ASSETS / name).read_bytes()).decode()
@@ -69,8 +92,121 @@ def html(text, where=st):
     where.markdown(re.sub(r"\n\s*", "", text), unsafe_allow_html=True)
 
 
+LIGHT_VARS = """--page: #f6f9f1; --veil: rgba(246,250,240,.62); --card: rgba(255,255,255,.95); --solid: #fff; --soft: #F1F6EB; --line: #DDE7D5; --hair: #EBF1E5;
+  --title: #1B5E20; --text: #1F2F23; --muted: #55685A; --main: #2E7D32; --main2: #256B2A; --field: #F7FAF3; --field-line: #CBDABF; --pick: #E1F0DA;
+  --up: #1F7A3A; --down: #B3392B; --ok: #E1F0DA; --ok-t: #1F6A32; --low: #FDEBC6; --low-t: #744F00; --out: #F9DDD8; --out-t: #8C2A1D;
+  --note: #EAF4E1; --note-t: #23402A; --warn: #FDF1D8; --warn-t: #5E4206; --bad: #FBE7E3; --bad-t: #77241A;
+  --shadow: 0 1px 2px rgba(30,60,35,.05), 0 6px 20px rgba(30,60,35,.07); --lift: 0 2px 4px rgba(30,60,35,.07), 0 12px 28px rgba(30,60,35,.13); color-scheme: light;"""
+DARK_VARS = """--page: #0F1A13; --veil: rgba(11,20,14,.86); --card: rgba(24,38,29,.95); --solid: #1D2D23; --soft: #213328; --line: #31453A; --hair: #2A3B30;
+  --title: #A6DDB0; --text: #E6F0E6; --muted: #A5B7A9; --main: #2A7F41; --main2: #339650; --field: #213328; --field-line: #3F5747; --pick: #28432F;
+  --up: #6FCB8A; --down: #F0917F; --ok: #1F4A2D; --ok-t: #A9E6B8; --low: #4D3A10; --low-t: #FFD98A; --out: #57251D; --out-t: #FFC0B3;
+  --note: #1F3526; --note-t: #CFE8D3; --warn: #3F3215; --warn-t: #FFE1A3; --bad: #4A231D; --bad-t: #FFCABF;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.25); --lift: 0 2px 4px rgba(0,0,0,.35), 0 12px 28px rgba(0,0,0,.4); color-scheme: dark;"""
+DARK_ONLY = """[data-testid="stDataFrame"] canvas { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; }
+[data-testid="stDataFrame"], [data-testid="stDataFrame"] > div { background: var(--solid) !important; }
+[data-testid="stCheckbox"] label:not([data-selected]) > span + div { background: #4A6152; }
+.stApp [data-testid="stSliderThumbValue"] { color: var(--title); }
+"""
+STYLE = """@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Cairo:wght@400;500;600;700&display=swap');
+:root { COLOURS }
+html, body, .stMarkdown, .stMarkdown :is(p, div, td, th, b, a, small), .stApp label p, .stApp button p, button, input, select, textarea { font-family: 'Poppins', 'Cairo', 'Segoe UI', sans-serif; }
+.stApp { color: var(--text); background: linear-gradient(var(--veil), var(--veil)), url("data:image/jpeg;base64,HEROIMG") center bottom / cover fixed; }
+body { background: var(--page); }
+header[data-testid="stHeader"], footer, #MainMenu { display: none; }
+.block-container { max-width: 1240px; padding-top: 1.4rem; padding-bottom: 3rem; }
+.stApp :is([data-testid="stWidgetLabel"], [data-testid="stCaptionContainer"], [data-testid="stMarkdownContainer"], [data-testid="stExpander"] summary, input, textarea) { color: var(--text); }
+.stApp button [data-testid="stMarkdownContainer"] { color: inherit; }
+
+/* boxes */
+[class*="st-key-card"] { background: var(--card); border-radius: 20px !important; border: 1px solid var(--line) !important; box-shadow: var(--shadow); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 14px; }
+.kpi { display: flex; align-items: center; gap: 14px; background: var(--card); border-radius: 20px; padding: 16px 18px; border: 1px solid var(--line); box-shadow: var(--shadow); }
+.kpi > span { width: 48px; height: 48px; flex: none; background: center / contain no-repeat; }
+ICONCSS .kpi .l { font-size: 13px; color: var(--muted); }
+.kpi .v { font-size: 24px; font-weight: 700; color: var(--title); line-height: 1.25; font-variant-numeric: tabular-nums; } .kpi .v small { font-size: 13px; font-weight: 500; }
+.kpi .s { font-size: 12.5px; color: var(--muted); } .kpi.red .v { color: var(--down); }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+.tile, .day { background: var(--solid); border: 1px solid var(--line); border-radius: 16px; }
+.tile { padding: 14px 16px; } .kpi, .tile, .day { transition: transform .15s, box-shadow .15s, border-color .15s; }
+@media (hover: hover) { :is(.kpi, .tile, .day):hover { transform: translateY(-2px); box-shadow: var(--lift); border-color: var(--main); } }
+.tile .n { font-weight: 600; font-size: 16px; color: var(--text); } .tile .v { font-size: 23px; font-weight: 700; color: var(--title); font-variant-numeric: tabular-nums; }
+.tile .v small { font-size: 13px; font-weight: 500; color: var(--muted); } .tile .s { font-size: 12.5px; color: var(--muted); min-height: 19px; }
+.tile .row { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--hair); padding-top: 6px; margin-top: 6px; }
+.tile .row b { color: var(--text); font-weight: 600; white-space: nowrap; }
+.days { display: grid; grid-template-columns: repeat(7, minmax(96px, 1fr)); gap: 8px; overflow-x: auto; margin-bottom: 10px; padding-top: 3px; }
+.day { text-align: center; padding: 10px 6px; font-size: 12.5px; color: var(--muted); }
+.day b { display: block; font-size: 18px; color: var(--text); } .day .ic { font-size: 23px; line-height: 1.4; }
+.flow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .flow > div { background: var(--soft); border-radius: 14px; padding: 12px 14px; }
+.flow .l, .flow .s { font-size: 13px; color: var(--muted); } .flow .v { font-size: 21px; font-weight: 700; color: var(--title); }
+
+/* text */
+.stApp input::placeholder { color: var(--muted); opacity: 1; } .stApp .stMarkdown a { color: var(--title); }
+.stMarkdown p.sect { font-size: 17px; font-weight: 600; color: var(--title); margin: 0 0 4px; }
+.stMarkdown p.hint, .hint { font-size: 13.5px; color: var(--muted); margin: 0 0 6px; }
+.stMarkdown p.lead { font-size: 23px; font-weight: 700; color: var(--title); margin: 0 0 4px; line-height: 1.3; text-wrap: balance; }
+.empty { text-align: center; padding: 26px 10px; color: var(--muted); } .empty img { width: 64px; } .empty p { text-align: center; }
+.up { color: var(--up); font-weight: 600; } .down { color: var(--down); font-weight: 600; }
+.note { border-radius: 14px; padding: 11px 15px; margin: 0 0 8px; font-size: 14px; background: var(--note); color: var(--note-t); }
+.note.warn { background: var(--warn); color: var(--warn-t); } .note.bad { background: var(--bad); color: var(--bad-t); }
+.tblwrap { overflow-x: auto; } .tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.stMarkdown .tbl :is(th, td) { border: 0; border-bottom: 1px solid var(--hair); }
+.tbl th { text-align: start; color: var(--muted); font-weight: 500; padding: 8px 10px; white-space: nowrap; background: var(--soft); }
+.tbl td { padding: 9px 10px; color: var(--text); font-variant-numeric: tabular-nums; } .tbl tr:hover td { background: var(--soft); }
+.pill { border-radius: 99px; padding: 2px 10px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.pill.ok { background: var(--ok); color: var(--ok-t); } .pill.low { background: var(--low); color: var(--low-t); } .pill.out { background: var(--out); color: var(--out-t); }
+
+/* green header with the two switches inside it */
+.st-key-top { display: flex; flex-direction: row !important; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 22px; padding: 16px 22px; box-shadow: var(--shadow); background: linear-gradient(105deg, #1B5E20, #2E7D32 55%, #3F8F45); }
+.st-key-top > :first-child { flex: 1 1 300px; width: auto !important; } .st-key-tools, [data-testid="stLayoutWrapper"]:has(> .st-key-tools) { flex: 0 0 auto; width: auto !important; flex-wrap: nowrap; }
+.stApp .st-key-top .stMarkdown [data-testid="stMarkdownContainer"]:has(.topbar) { margin: 0 !important; } .topbar { display: flex; align-items: center; gap: 16px; } .topbar img { width: 54px; height: 54px; }
+.stMarkdown .topbar .t1 { font-size: 26px; font-weight: 700; color: #fff; line-height: 1.15; } .stMarkdown .topbar p { margin: 2px 0 0; color: #E2F1DF; font-size: 14px; }
+.stApp .st-key-top .st-key-tools .stButton button[data-testid] { border-radius: 999px; font-weight: 600; color: #fff; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.38); min-width: 104px; }
+.stApp .st-key-top .st-key-tools .stButton button[data-testid]:hover { background: rgba(255,255,255,.26); border-color: #fff; color: #fff; }
+
+/* menu and buttons */
+[data-testid="stButtonGroup"] :is([role="radiogroup"], [role="group"]), [data-testid="stButtonGroup"] > div { flex-wrap: wrap !important; overflow: visible !important; mask-image: none !important; gap: 6px !important; }
+.stApp [data-testid="stButtonGroup"] button { border-radius: 999px !important; font-weight: 500; color: var(--text); background: var(--solid); border: 1px solid var(--line) !important; }
+.stApp [data-testid="stButtonGroup"] button:hover { background: var(--pick); border-color: var(--main) !important; color: var(--title); }
+.stApp [data-testid="stButtonGroup"] button[data-selected]:is(*, :hover, :focus) { background: var(--main) !important; border-color: var(--main) !important; color: #fff !important; font-weight: 600; }
+.st-key-page { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 8px 10px; box-shadow: var(--shadow); }
+.stApp .st-key-page [data-testid="stButtonGroup"] button { padding-inline: 9px; } .stApp .st-key-page button p { font-size: 13.5px; } .stApp .st-key-page [data-testid="stButtonGroup"] :is([role="radiogroup"], [role="group"]) { gap: 2px !important; }
+.stApp .st-key-page [data-testid="stButtonGroup"] button:not([data-selected]):not(:hover) { background: transparent; border-color: transparent !important; }
+.stApp :is(.stButton, .stDownloadButton, .stFormSubmitButton, [data-testid="stFileUploader"]) button { border-radius: 12px; font-weight: 500; }
+.stApp :is(.stButton, .stDownloadButton, .stFormSubmitButton, [data-testid="stFileUploader"]) button:is([data-testid$="secondary"], [data-testid$="secondaryFormSubmit"]) { background: var(--solid); border: 1px solid var(--field-line); color: var(--text); }
+.stApp :is(.stButton, .stDownloadButton, .stFormSubmitButton, [data-testid="stFileUploader"]) button:is([data-testid$="secondary"], [data-testid$="secondaryFormSubmit"]):hover { background: var(--pick); border-color: var(--main); color: var(--title); }
+.stApp button:is([data-testid$="-primary"], [data-testid$="primaryFormSubmit"]) { border-radius: 12px; padding: .55rem 1.5rem; font-weight: 600; color: #fff; background: var(--main); border: 1px solid var(--main); box-shadow: 0 3px 10px rgba(46,125,50,.28); }
+.stApp button:is([data-testid$="-primary"], [data-testid$="primaryFormSubmit"]):hover { background: var(--main2); border-color: var(--main2); box-shadow: 0 5px 16px rgba(46,125,50,.38); }
+.stApp button:disabled { opacity: .5; box-shadow: none !important; }
+.stApp button:focus-visible { outline: 3px solid #7CC98A; outline-offset: 2px; }
+.stApp button { transition: transform .08s, background-color .12s, border-color .12s, box-shadow .12s; } .stApp button:active { transform: scale(.96); filter: brightness(.94); }
+
+/* boxes to type in, and what opens from them */
+[data-testid="stForm"] { border: none; padding: 0; }
+.stApp :is(.react-aria-ComboBox > [role="group"], [data-testid="stNumberInputContainer"], [data-testid="stDateInputField"], [data-testid="stTextInputRootElement"], [data-testid="stFileUploaderDropzone"]) { background: var(--field); border: 1px solid var(--field-line); border-radius: 12px; color: var(--text); }
+.stApp :is(.react-aria-ComboBox > [role="group"], [data-testid="stNumberInputContainer"], [data-testid="stDateInputField"], [data-testid="stTextInputRootElement"]):focus-within { border-color: var(--main); box-shadow: 0 0 0 3px rgba(76,160,90,.22); }
+.stApp :is([data-testid="stNumberInputContainer"], [data-testid="stDateInputField"], [data-testid="stTextInputRootElement"], .react-aria-ComboBox) :is(button, span, svg) { color: var(--text); }
+[data-testid="stExpander"] details { background: var(--card); border-color: var(--line); border-radius: 16px; }
+[data-testid="stDataFrame"] { border-radius: 12px; overflow: hidden; }
+:is([data-testid="stSelectboxVirtualDropdown"], [data-testid="stTooltipContent"], #stFloatingOverlayPortal [role="dialog"], #stFloatingOverlayPortal [role="dialog"] > div) { background: var(--solid) !important; color: var(--text) !important; border-color: var(--line) !important; }
+#stFloatingOverlayPortal :is([role="option"], [role="option"] div, [role="gridcell"], [role="gridcell"] *, [role="dialog"] :is(button, th, h2, span)) { color: var(--text); }
+#stFloatingOverlayPortal [data-item-hl] { border-radius: 8px; }
+[data-testid="stSelectboxVirtualDropdown"] * { color: var(--text) !important; } [data-testid="stSelectboxVirtualDropdown"] [data-item-hl]:hover { background: var(--pick); }
+.stApp [data-testid="stFileUploaderDropzone"] :is(span, small, div, svg) { color: var(--muted); } .stApp [data-testid="stFileUploader"] button :is(span, div, p) { color: var(--text); } .stApp [data-testid="stFileUploaderFile"] * { color: var(--text); }
+[data-testid="stToast"] { background: var(--solid) !important; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--lift); } [data-testid="stToast"] * { color: var(--text) !important; }
+[data-testid="stAlertContainer"] { border-radius: 14px; } [data-testid="stAlertContainer"] * { color: var(--text) !important; }
+
+.stApp[data-test-script-state="running"]::before { content: ""; position: fixed; top: 0; inset-inline: 0; height: 3px; z-index: 9999; opacity: 0;
+  background: linear-gradient(90deg, transparent, #4CA75A, transparent) 0 0 / 40% 100% no-repeat; animation: load 1s linear .2s infinite; }
+@keyframes load { from { opacity: 1; background-position: -60% 0; } to { opacity: 1; background-position: 160% 0; } }
+@media (prefers-reduced-motion: reduce) { .stApp button:active, :is(.kpi, .tile, .day):hover { transform: none; } .stApp[data-test-script-state="running"]::before { animation: none; opacity: 1; background-size: 100% 100%; } }
+@media (max-width: 640px) { .flow { grid-template-columns: 1fr; } .days { grid-template-columns: repeat(7, 96px); } .stMarkdown p.lead { font-size: 19px; } .stMarkdown .topbar .t1 { font-size: 21px; } .tiles { grid-template-columns: 1fr 1fr; } .st-key-top { padding: 14px 16px; } }
+DARKONLY
+RTLCSS
+"""
+
+
 def css():
-    """The site's look: farm photo behind white rounded cards, Poppins and Cairo fonts."""
+    """The site's look: farm photo behind rounded cards, Poppins and Cairo fonts, light or dark colours."""
     rtl = """
 .block-container, .stApp { direction: rtl; }
 html, body, .stMarkdown, .stMarkdown :is(p, div, td, th, b, a, small), .stApp label p, .stApp button p, button, input, select, textarea { font-family: 'Cairo', 'Segoe UI', sans-serif !important; }
@@ -79,59 +215,8 @@ html, body, .stMarkdown, .stMarkdown :is(p, div, td, th, b, a, small), .stApp la
 .js-plotly-plot, [data-testid="stDataFrame"] { direction: ltr; }
 """ if is_ar() else ""
     icons = "".join(f'.ic-{p.stem} {{ background-image: url("data:image/png;base64,{b64(p.name)}") !important; }}\n' for p in sorted(ASSETS.glob("*.png")))
-    st.markdown("""<style>
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Cairo:wght@400;500;600;700&display=swap');
-html, body, .stMarkdown, .stMarkdown :is(p, div, td, th, b, a, small), .stApp label p, .stApp button p, button, input, select, textarea { font-family: 'Poppins', 'Cairo', 'Segoe UI', sans-serif; }
-.stApp { background: linear-gradient(rgba(246,250,240,.55), rgba(246,250,240,.55)), url("data:image/jpeg;base64,HEROIMG") center bottom / cover fixed; }
-header[data-testid="stHeader"], footer, #MainMenu { display: none; }
-.block-container { max-width: 1240px; padding-top: 1.6rem; padding-bottom: 3rem; }
-[class*="st-key-card"] { background: rgba(255,255,255,.92); border-radius: 18px !important; border: 1px solid rgba(46,125,50,.14) !important; }
-.stMarkdown:has(.topbar) { margin-bottom: 14px; }
-.topbar { display: flex; align-items: center; gap: 16px; background: rgba(255,255,255,.92); border-radius: 20px; padding: 14px 22px; border: 1px solid rgba(46,125,50,.14); }
-.topbar img { width: 54px; height: 54px; } .topbar .t1 { font-size: 26px; font-weight: 700; color: #1B5E20; line-height: 1.15; }
-.topbar p { margin: 2px 0 0; color: #4E6B52; font-size: 14px; }
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 14px; }
-.kpi { display: flex; align-items: center; gap: 14px; background: rgba(255,255,255,.94); border-radius: 18px; padding: 15px 17px; border: 1px solid rgba(46,125,50,.14); }
-.kpi > span { width: 48px; height: 48px; flex: none; background: center / contain no-repeat; }
-ICONCSS .kpi .l { font-size: 13px; color: #4E6B52; }
-.kpi .v { font-size: 23px; font-weight: 700; color: #1B5E20; line-height: 1.25; font-variant-numeric: tabular-nums; } .kpi .v small { font-size: 13px; font-weight: 500; }
-.kpi .s { font-size: 12.5px; color: #5B6E5E; } .kpi.red .v { color: #C0392B; }
-.stMarkdown p.sect { font-size: 17px; font-weight: 600; color: #1B5E20; margin: 0 0 4px; }
-.stMarkdown p.hint, .hint { font-size: 13.5px; color: #5B6E5E; margin: 0 0 6px; }
-.stMarkdown p.lead { font-size: 23px; font-weight: 700; color: #1B5E20; margin: 0 0 4px; line-height: 1.3; text-wrap: balance; }
-.empty { text-align: center; padding: 26px 10px; color: #4E6B52; } .empty img { width: 64px; } .empty p { text-align: center; }
-.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
-.tile { background: #fff; border: 1px solid #DDE7D5; border-radius: 14px; padding: 13px 15px; }
-.tile .n { font-weight: 600; font-size: 16px; color: #1F2F23; } .tile .v { font-size: 23px; font-weight: 700; color: #1B5E20; font-variant-numeric: tabular-nums; }
-.tile .v small { font-size: 13px; font-weight: 500; color: #5B6E5E; } .tile .s { font-size: 12.5px; color: #5B6E5E; min-height: 19px; }
-.tile .row { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: #5B6E5E; border-top: 1px solid #EBF1E5; padding-top: 6px; margin-top: 6px; }
-.tile .row b { color: #1F2F23; font-weight: 600; white-space: nowrap; }
-.up { color: #1F7A3A; font-weight: 600; } .down { color: #B3392B; font-weight: 600; }
-.days { display: grid; grid-template-columns: repeat(7, minmax(96px, 1fr)); gap: 8px; overflow-x: auto; margin-bottom: 10px; }
-.day { text-align: center; border: 1px solid #DDE7D5; border-radius: 12px; padding: 10px 6px; background: #fff; font-size: 12.5px; color: #5B6E5E; }
-.day b { display: block; font-size: 18px; color: #1F2F23; } .day .ic { font-size: 23px; line-height: 1.4; }
-.note { border-radius: 12px; padding: 11px 15px; margin: 0 0 8px; font-size: 14px; background: #EAF4E1; color: #23402A; }
-.note.warn { background: #FDF1D8; color: #5E4206; } .note.bad { background: #FBE7E3; color: #77241A; }
-.tblwrap { overflow-x: auto; } .tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
-.tbl th { text-align: start; color: #5B6E5E; font-weight: 500; padding: 7px 10px; border-bottom: 1px solid #D3E0C8; white-space: nowrap; }
-.tbl td { padding: 8px 10px; border-bottom: 1px solid #EBF1E5; color: #1F2F23; font-variant-numeric: tabular-nums; }
-.pill { border-radius: 99px; padding: 2px 10px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
-.pill.ok { background: #E1F0DA; color: #1F6A32; } .pill.low { background: #FDEBC6; color: #744F00; } .pill.out { background: #F9DDD8; color: #8C2A1D; }
-.flow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .flow > div { background: #F1F6EB; border-radius: 12px; padding: 12px 14px; }
-.flow .l, .flow .s { font-size: 13px; color: #5B6E5E; } .flow .v { font-size: 21px; font-weight: 700; color: #1B5E20; }
-[data-testid="stButtonGroup"] :is([role="radiogroup"], [role="group"]), [data-testid="stButtonGroup"] > div { flex-wrap: wrap !important; overflow: visible !important; mask-image: none !important; gap: 6px !important; }
-[data-testid="stButtonGroup"] button { border-radius: 999px !important; font-weight: 500; }
-.stButton > button[kind="primary"], .stFormSubmitButton > button { border-radius: 12px; padding: 0.55rem 1.6rem; font-weight: 600; }
-[data-testid="stForm"] { border: none; padding: 0; }
-.st-key-lang_btn button { border-radius: 999px; font-weight: 600; }
-.stApp button { transition: transform .08s, background-color .12s, border-color .12s; } .stApp button:active { transform: scale(.96); filter: brightness(.94); }
-.stApp[data-test-script-state="running"]::before { content: ""; position: fixed; top: 0; inset-inline: 0; height: 3px; z-index: 9999; opacity: 0;
-  background: linear-gradient(90deg, transparent, #2E7D32, transparent) 0 0 / 40% 100% no-repeat; animation: load 1s linear .2s infinite; }
-@keyframes load { from { opacity: 1; background-position: -60% 0; } to { opacity: 1; background-position: 160% 0; } }
-@media (prefers-reduced-motion: reduce) { .stApp button:active { transform: none; } .stApp[data-test-script-state="running"]::before { animation: none; opacity: 1; background-size: 100% 100%; } }
-@media (max-width: 640px) { .flow { grid-template-columns: 1fr; } .days { grid-template-columns: repeat(7, 96px); } .stMarkdown p.lead { font-size: 19px; } .topbar .t1 { font-size: 21px; } .tiles { grid-template-columns: 1fr 1fr; } }
-RTLCSS
-</style>""".replace("HEROIMG", b64("farm-header.jpg")).replace("RTLCSS", rtl).replace("ICONCSS", icons), unsafe_allow_html=True)
+    st.markdown(("<style>\n" + STYLE + "</style>").replace("COLOURS", DARK_VARS if is_dark() else LIGHT_VARS).replace("DARKONLY", DARK_ONLY if is_dark() else "")
+                .replace("HEROIMG", b64("farm-header.jpg")).replace("RTLCSS", rtl).replace("ICONCSS", icons), unsafe_allow_html=True)
 
 
 # ---------- moving between pages ----------
@@ -188,20 +273,21 @@ def esc(x):  # text typed by people is shown as plain text, never as HTML
 
 
 def style(fig, h=320):
+    c = DARK if is_dark() else LIGHT
     fig.update_layout(height=h, margin=dict(l=8, r=8, t=8, b=8), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                      font=dict(family="Poppins, Cairo, Segoe UI", color=INK, size=13), dragmode=False,
-                      legend=dict(orientation="h", y=1.12, x=0), hoverlabel=dict(bgcolor="white"), barcornerradius=4)
-    fig.update_xaxes(showgrid=False, linecolor="#CFDDC6")
+                      font=dict(family="Poppins, Cairo, Segoe UI", color=c["INK"], size=13), dragmode=False,
+                      legend=dict(orientation="h", y=1.12, x=0, font_color=c["INK"]), hoverlabel=dict(bgcolor=c["BOX"], font_color=c["INK"], bordercolor=c["AXIS"]), barcornerradius=4)
+    fig.update_xaxes(showgrid=False, linecolor=c["AXIS"], tickfont_color=c["INK"], title_font_color=c["INK"])
     flat = any(getattr(d, "orientation", None) == "h" for d in fig.data)
-    fig.update_yaxes(gridcolor="#E8EFE2", zeroline=False, showgrid=not flat, ticksuffix=" ")
+    fig.update_yaxes(gridcolor=c["GRID"], tickfont_color=c["INK"], title_font_color=c["INK"], zeroline=False, showgrid=not flat, ticksuffix=" ")
     return fig
 
 
-def bars(names, values, digits=0, colors=GREEN, h=None, tip=""):
+def bars(names, values, digits=0, colors=None, h=None, tip=""):
     """Horizontal bars with the value written at the end of each bar."""
     import plotly.graph_objects as go
     values = list(values)
-    fig = go.Figure(go.Bar(x=values, y=list(names), orientation="h", marker_color=colors, text=[f"{v:,.{digits}f}" for v in values], textposition="outside",
+    fig = go.Figure(go.Bar(x=values, y=list(names), orientation="h", marker_color=colors or (DARK if is_dark() else LIGHT)["GREEN"], text=[f"{v:,.{digits}f}" for v in values], textposition="outside",
                            cliponaxis=False, hovertemplate=f"%{{y}}: %{{x:,.{digits}f}} {tip}<extra></extra>"))
     fig.update_layout(xaxis=dict(visible=False, range=[0, max(values + [0]) * 1.14 or 1]), bargap=max(.35, 1 - len(values) * .2))
     chart(fig, h or 60 + 34 * len(values))

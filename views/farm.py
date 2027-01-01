@@ -37,7 +37,7 @@ def dashboard():
         return
     costs["crop"] = costs["crop"].fillna("Whole farm")
     years = sorted({d.year for d in pd.concat([sales["sale_date"], costs["expense_date"], harv["harvest_date"]])}, reverse=True)
-    year = st.segmented_control("Year", ["all"] + years, default="all", label_visibility="collapsed",
+    year = st.segmented_control("Year", ["all"] + years, default="all", required=True, label_visibility="collapsed",
                                 format_func=lambda y: T["all_years"] if y == "all" else str(y)) or "all"
     if year != "all":
         pick = lambda df, c: df[pd.to_datetime(df[c]).dt.year == year]
@@ -91,7 +91,7 @@ def add():
     with left.container(border=True, key="card_add"):
         kinds = ["Sale", "Expense", "Harvest"]
         kind = st.segmented_control("Type", kinds, default="Sale", key="kind", format_func=lambda k: T["kinds"][kinds.index(k)],
-                                    label_visibility="collapsed") or "Sale"
+                                    required=True, label_visibility="collapsed") or "Sale"
         with st.form("add", clear_on_submit=True, border=False):
             c1, c2 = st.columns(2)
             when = c1.date_input(T["date"], value=date.today(), max_value=date.today(), format="DD/MM/YYYY")
@@ -138,15 +138,15 @@ def add():
             a.empty(T["latest_empty"])
         else:
             kg, comma = t("kg", "كغم"), t(", ", "، ")
-            what = {"sale": lambda r: f"💰 {cr(r.a)}{comma}{r.q:,.0f} {kg}", "expense": lambda r: f"🧾 {ex(r.a)}",
-                    "harvest": lambda r: f"🌾 {cr(r.a)}{comma}{r.q:,.0f} {kg}"}
+            what = {"sale": lambda r: f"{cr(r.a)}{comma}{r.q:,.0f} {kg}", "expense": lambda r: f"{ex(r.a)}",
+                    "harvest": lambda r: f"{cr(r.a)}{comma}{r.q:,.0f} {kg}"}
             rows = "".join(f"<tr><td>{r.d:%d/%m/%Y}</td><td>{what[r.k](r)}</td><td>{'' if pd.isna(r.jod) else f'{r.jod:,.0f}'}</td></tr>" for r in recent.itertuples())
             a.html(f'<div class="tblwrap"><table class="tbl"><tr><th>{T["date"]}</th><th>{T["record"]}</th><th>{T["jod"]}</th></tr>{rows}</table></div>')
 
 
 def records():
     T, C = words(), words()["cols"]
-    which = st.segmented_control("Show", [0, 1, 2], default=0, format_func=lambda i: T["shows"][i], label_visibility="collapsed", key="which") or 0
+    which = st.segmented_control("Show", [0, 1, 2], default=0, format_func=lambda i: T["shows"][i], required=True, label_visibility="collapsed", key="which") or 0
     table, dcol = [("farm_sales", "sale_date"), ("farm_expenses", "expense_date"), ("farm_harvests", "harvest_date")][which]
     df = farm_tables()[which]
     undo_bar()

@@ -12,7 +12,7 @@ def show():
     a.html('<p class="hint">' + t("Pick a crop to see its price, the forecast, and where and when it usually sells for more.",
                   "اختر محصولاً لترى سعره وتوقعاته، وأين ومتى يباع عادة بسعر أعلى.") + "</p>")
     order = a.price_crops()
-    crop = st.segmented_control(T["crop"], order, default=order[0], format_func=cr, label_visibility="collapsed") or order[0]
+    crop = st.segmented_control(T["crop"], order, default=order[0], format_func=cr, required=True, label_visibility="collapsed") or order[0]
     v = a.price_view(crop)
     last, now, best, low = v["last"], v["now"], v["best"], v["low"]
     items = [("tag.png", t(f"Last real price, {month(last['Date'])}", f"آخر سعر حقيقي، {month(last['Date'])}"),
