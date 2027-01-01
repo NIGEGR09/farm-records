@@ -143,6 +143,12 @@ def records():
     table, dcol = [("farm_sales", "sale_date"), ("farm_expenses", "expense_date"), ("farm_harvests", "harvest_date")][which]
     df = farm_tables()[which]
     undo_bar()
+    records_table(table, dcol, df, T, C)
+    if not a.can_edit():
+        a.ask_password("unlock_records")
+
+
+def records_table(table, dcol, df, T, C):
     with st.container(border=True, key="card_records"):
         if df.empty:
             return a.empty(T["no_records"])
