@@ -5,13 +5,26 @@ harvests and stock. Everything is saved in the Supabase database, so Power BI sh
 
 Run:  python -m streamlit run farm_app.py
 """
+import sys
+from pathlib import Path
+
 import psycopg2
 import streamlit as st
+
+# After an update the online server can keep old copies of the other files in memory. If any file changed, load them all again.
+_here = Path(__file__).parent
+_stamp = max(f.stat().st_mtime_ns for f in [*_here.glob("*.py"), *_here.glob("views/*.py")])
+if "app_core" in sys.modules and getattr(sys.modules["app_core"], "STAMP", None) != _stamp:
+    for _m in [m for m in sys.modules if m in ("app_core", "farm_app_text", "farm_app_tables") or m.split(".")[0] == "views"]:
+        del sys.modules[_m]
+    st.cache_resource.clear()
+    st.cache_data.clear()
 
 import app_core as a
 from app_core import t
 from views import data, farm, home, planner, prices, warehouse, weather
 
+a.STAMP = _stamp
 st.set_page_config(page_title="Farm Records", page_icon=str(a.ASSETS / "plant-2.png"), layout="wide")
 st.session_state.setdefault("lang", "en")
 st.session_state.setdefault("dark", st.query_params.get("mode") == "dark")
