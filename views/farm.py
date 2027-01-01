@@ -142,6 +142,7 @@ def records():
     which = st.segmented_control("Show", [0, 1, 2], default=0, format_func=lambda i: T["shows"][i], label_visibility="collapsed", key="which") or 0
     table, dcol = [("farm_sales", "sale_date"), ("farm_expenses", "expense_date"), ("farm_harvests", "harvest_date")][which]
     df = farm_tables()[which]
+    undo_bar()
     with st.container(border=True, key="card_records"):
         if df.empty:
             return a.empty(T["no_records"])
@@ -155,16 +156,55 @@ def records():
         if "sold_to" in show:
             show["sold_to"] = show["sold_to"].map(lambda x: pl(x) if x else x)
         num = lambda name, f: st.column_config.NumberColumn(C[name], format=f)
-        st.dataframe(show, hide_index=True, width="stretch", height=min(420, 40 + 35 * len(df)), column_config={
+        edit = a.can_edit()
+        pick = {}
+        if edit:
+            a.html('<p class="hint">' + t("To delete a record, tick the box at the start of its row.", "لحذف سجل، ضع علامة في المربع في أول الصف.") + "</p>")
+            # the key changes with the data, so a tick can never point at a different record after something changes
+            pick = dict(on_select="rerun", selection_mode="multi-row", key=f"rows_{table}_{hash(tuple(df['id']))}")
+        event = st.dataframe(show, hide_index=True, width="stretch", height=min(420, 45 + 35 * len(df)), **pick, column_config={
             dcol: st.column_config.DateColumn(C["date"], format="DD/MM/YYYY"), "id": st.column_config.NumberColumn(C["id"], width="small"),
             "quantity_kg": num("quantity_kg", "%.0f"), "price_jod_per_kg": num("price_jod_per_kg", "%.3f"),
             "revenue_jod": num("revenue_jod", "%.2f"), "amount_jod": num("amount_jod", "%.2f"),
             "crop": C["crop"], "field": C["field"], "sold_to": C["sold_to"], "note": C["note"], "category": C["category"]})
+        if edit:
+            chosen = df.iloc[[r for r in event.selection.rows if r < len(df)]]
+            if len(chosen):
+                label = t(f"Delete the ticked records ({len(chosen)})", f"احذف السجلات المحددة ({len(chosen)})")
+                if st.button(label, type="primary", key="delete_rows"):
+                    delete(table, chosen)
+                    st.rerun()
         a.download_row(df, table, "rec")
-        if a.can_edit():
-            c1, c2, _ = st.columns([1, 1, 3], vertical_alignment="bottom")
-            rid = c1.selectbox(T["wrong"], df["id"].tolist())
-            if c2.button(T["delete"]):
-                a.db().run(f"delete from {table} where id = %s", (int(rid),))
-                st.toast(T["deleted"].format(rid), icon="🗑️")
-                st.rerun()
+        if table == "farm_expenses":
+            a.html('<p class="hint">' + t("Deleting an expense does not change the warehouse. To cancel a purchase there, use Warehouse, History, Fix a mistake.",
+                                           "حذف المصروف لا يغير المستودع. لإلغاء شراء هناك استخدم: المستودع، سجل الحركات، تصحيح خطأ.") + "</p>")
+
+
+def delete(table, rows):
+    """Delete the records, look again to be sure they are gone, and keep them for Undo."""
+    ids = [int(x) for x in rows["id"]]
+    a.db().run(f"delete from {table} where id = any(%s)", (ids,))
+    still = int(a.db().query(f"select count(*) from {table} where id = any(%s)", (ids,)).iloc[0, 0])
+    if still:
+        st.session_state["rec_msg"] = ("bad", t(f"{still} records could not be deleted. Reload the page and try again.", f"تعذر حذف {still} سجلات. أعد تحميل الصفحة وحاول مرة أخرى."))
+    else:
+        st.session_state["rec_undo"] = (table, rows.drop(columns="revenue_jod", errors="ignore"))
+        st.session_state["rec_msg"] = ("", t(f"Deleted: {len(ids)}. Profit and totals are already updated.", f"تم الحذف: {len(ids)}. تم تحديث الربح والمجاميع."))
+
+
+def undo_bar():
+    """After a delete: say what happened and offer to bring the records back."""
+    if "rec_msg" in st.session_state:
+        kind, text = st.session_state.pop("rec_msg")
+        a.note(text, kind)
+    if "rec_undo" in st.session_state and a.can_edit():
+        table, rows = st.session_state["rec_undo"]
+        if st.button(t("Undo the last delete", "تراجع عن آخر حذف"), icon=":material/undo:"):
+            cols = list(rows.columns)
+            def back(d):
+                for r in rows.astype(object).where(rows.notna(), None).itertuples(index=False, name=None):
+                    d.run(f"insert into {table} ({', '.join(cols)}) values ({', '.join(['%s'] * len(cols))}) on conflict (id) do nothing", r)
+            a.db().together(back)
+            del st.session_state["rec_undo"]
+            st.session_state["rec_msg"] = ("", t("The records are back.", "تمت إعادة السجلات."))
+            st.rerun()
